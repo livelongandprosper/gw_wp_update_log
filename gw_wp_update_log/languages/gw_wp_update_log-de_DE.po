@@ -1,0 +1,163 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: \n"
+"POT-Creation-Date: 2018-01-16 22:39+0100\n"
+"PO-Revision-Date: 2018-01-16 22:40+0100\n"
+"Last-Translator: Gregor Wendland <kontakt@gewend.de>\n"
+"Language-Team: \n"
+"Language: de_DE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: Poedit 2.0.5\n"
+"X-Poedit-Basepath: ..\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Poedit-KeywordsList: __;_e\n"
+"X-Poedit-SearchPath-0: .\n"
+
+#: gw_wp_updateurls.php:88
+msgid "Update all URLs"
+msgstr "Alle URLs aktualisieren"
+
+#: gw_wp_updateurls.php:89 gw_wp_updateurls.php:103
+msgid "Update URLs"
+msgstr "URLs aktualisieren"
+
+#: gw_wp_updateurls.php:104
+msgid "Backup database first, please!"
+msgstr "Bitte sichern Sie zuerst die Datenbank!"
+
+#: gw_wp_updateurls.php:105
+msgid ""
+"This plugin finds and replaces all URLs in the following database tables/"
+"columns (including serialized values)"
+msgstr ""
+"Dieses Plugin sucht und ersetzt alle URLs in den folgenden Datenbank-"
+"Tabellen/-Spalten (einschließlich serialisierten Werte)"
+
+#: gw_wp_updateurls.php:168
+#, php-format
+msgid "Option <strong>%s</strong> could not be updated although value changed."
+msgstr ""
+"Die Option <strong>%s</strong> konnte nicht gespeichert werden, obwohl sich "
+"der Wert geändert hat."
+
+#: gw_wp_updateurls.php:236
+#, php-format
+msgid ""
+"Post <strong>%s</strong> (ID %s) could not be updated although values "
+"changed."
+msgstr ""
+"Der Post <strong>%s</strong> (ID %s) konnte nicht gespeichert werden, obwohl "
+"sich der Wert geändert hat."
+
+#: gw_wp_updateurls.php:269
+#, php-format
+msgid ""
+"Post Meta <strong>%s</strong> could not be updated although values changed."
+msgstr ""
+"Die Post Meta-Angabe <strong>%s</strong> konnte nicht gespeichert werden, "
+"obwohl sich der Wert geändert hat."
+
+#: gw_wp_updateurls.php:276
+#, php-format
+msgid "<em>%s</em> was replaced by <em>%s</em> <strong>%s</strong> times."
+msgstr ""
+"<em>%s</em> wurde durch <em>%s</em> insgesamt <strong>%s</strong> mal "
+"ersetzt."
+
+#: gw_wp_updateurls.php:278
+msgid "Search phrase and replacement are equal."
+msgstr "Suchwort und Ersetzung sind gleich."
+
+#: gw_wp_updateurls.php:281
+msgid "Search phrase and replacement aren't filled completely."
+msgstr "Suchwort und Ersatz sind nicht vollständig ausgefüllt."
+
+#: gw_wp_updateurls.php:284
+msgid "Check if you know what you're doing, please."
+msgstr "Bitte bestätige, dass Du weißt, was Du tust!"
+
+#: gw_wp_updateurls.php:298
+msgid "Search phrase"
+msgstr "Zu ersetzende Zeichnete"
+
+#: gw_wp_updateurls.php:301
+msgid "http://www.oldurl.tld/"
+msgstr "http://alteadresse.tld/"
+
+#: gw_wp_updateurls.php:307
+msgid "Replacement"
+msgstr "Ersetzende Zeichenkette"
+
+#: gw_wp_updateurls.php:310
+msgid "http://www.newurl.tld/"
+msgstr "http://neueadresse.tld/"
+
+#: gw_wp_updateurls.php:316
+msgid "I know what I'm doing."
+msgstr "Ich weiß, was ich tue."
+
+#: gw_wp_updateurls.php:321
+msgid "Update URLs now!"
+msgstr "URLs jetzt aktualisieren!"
+
+#: gw_wp_updateurls.php:329
+msgid ""
+"You are not allowed to do such potentially dangerous things to the database."
+msgstr ""
+"Sie sind nicht berechtigt, solche für die Datenbank gefährlichen Dinge zu "
+"tun."
+
+#~ msgid "<em>%s</em> was replaced by <em>%s</em> %s times."
+#~ msgstr ""
+#~ "<em>%s</em> wurde durch <em>%s</em> insgesamt <strong>%s</strong> mal "
+#~ "ersetzt."
+
+#~ msgid "Please backup database first!"
+#~ msgstr "Bitte sichern Sie zuerst die Datenbank!"
+
+#~ msgid "Please check if you know what you're doing."
+#~ msgstr "Ich weiß genau, was ich tue."
+
+#~ msgid "FAQs"
+#~ msgstr "FAQs"
+
+#~ msgid "FAQ"
+#~ msgstr "FAQ"
+
+#~ msgid "Search FAQ categories"
+#~ msgstr "Suche FAQ Kategorien"
+
+#~ msgid "All FAQs"
+#~ msgstr "Alle FAQs"
+
+#~ msgid "Change FAQ"
+#~ msgstr "FAQ ändern"
+
+#~ msgid "Update FAQ"
+#~ msgstr "FAQ aktualisieren"
+
+#~ msgid "Add new FAQ"
+#~ msgstr "Neue FAQ anlegen"
+
+#~ msgid "New FAQ"
+#~ msgstr "Neue FAQ"
+
+#~ msgid "View FAQ"
+#~ msgstr "FAQ ansehen"
+
+#~ msgid "Choose FAQ"
+#~ msgstr "Problem wählen"
+
+#~ msgid "No FAQs found."
+#~ msgstr "Keine FAQs gefunden."
+
+#~ msgid "FAQ Chooser"
+#~ msgstr "Problem-Wähler"
+
+#~ msgid "Add FAQ Chooser"
+#~ msgstr "Problem-Wähler hinzufügen"
+
+#~ msgid "FAQ List"
+#~ msgstr "FAQ-Liste"
