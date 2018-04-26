@@ -203,9 +203,11 @@ class gw_wp_update_log {
      */
     public function enqueue_backend_css()
     {
-        $backend_stylsheet_string .= @file_get_contents(GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH . 'src/css/backend_style.css');
-        if($backend_stylsheet_string) {
-            echo '<style>' . $backend_stylsheet_string . '</style>';
+        if(file_exists(GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH . 'src/css/backend_style.css')) {
+            $backend_stylsheet_string .= @file_get_contents(GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH . 'src/css/backend_style.css');
+            if($backend_stylsheet_string) {
+                echo '<style>' . $backend_stylsheet_string . '</style>';
+            }
         }
     }
 }
