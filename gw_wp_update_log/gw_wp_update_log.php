@@ -38,7 +38,7 @@ define('WP_DEBUG', true);
 
 class gw_wp_update_log {
 
-    private $_gw_wp_update_log_dir = WP_CONTENT_DIR.'/gw_wp_update_logs/';
+	private $_gw_wp_update_log_dir = '';
 
     /**
      * textdomain of plugin
@@ -50,6 +50,8 @@ class gw_wp_update_log {
      * gw_wp_acf_content_elements constructor.
      */
     public function __construct() {
+		$this->_gw_wp_update_log_dir = WP_CONTENT_DIR . '/gw_wp_update_logs/';
+
         register_activation_hook( __FILE__ , array( $this, 'on_plugin_activate' ) );
         register_deactivation_hook( __FILE__ , array( $this, 'on_plugin_deactivate' ) );
 
