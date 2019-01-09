@@ -199,11 +199,21 @@ class gw_wp_update_log {
         if($log_files) {
             foreach($log_files as $log_file) {
                 $file_to_display = $this->_gw_wp_update_log_dir.$log_file;
-                if(is_file($file_to_display) && (strpos($log_file, '_raw') === false || $_GET['raw'])) {
+                if(
+                	is_file($file_to_display)
+					&& (strpos($log_file, '_raw') === false || $_GET['raw'])
+					&& (strpos($log_file, '.') !== 0)
+				) {
                     echo '<h2>'.$log_file.'</h2>';
-                    echo '<pre>';
-                    echo file_get_contents($this->_gw_wp_update_log_dir.$log_file);
-                    echo '</pre>';
+                    if(stristr($log_file, 'short') !== false) {
+						echo '<textarea style="width: 100%;height: 200px;" readonly="readonly">';
+						echo file_get_contents($this->_gw_wp_update_log_dir.$log_file);
+						echo '</textarea>';
+					} else {
+						echo '<pre>';
+						echo file_get_contents($this->_gw_wp_update_log_dir.$log_file);
+						echo '</pre>';
+					}
                     echo '<hr>';
                 }
             }
