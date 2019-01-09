@@ -4,9 +4,9 @@
 Plugin Name: Update log
 Plugin URI:
 Description: A plugin that logs Update activitys in a log file.
-Version: 0.1
+Version: 0.2
 Author: Gregor Wendland
-Author URI: http://gewend.de
+Author URI: https://gewend.de
 License:           GPL-3.0
 License URI:       http://www.gnu.org/licenses/gpl-3.0.txt
 
@@ -133,7 +133,8 @@ class gw_wp_update_log {
             )
         ) {
             $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw.txt';
-            $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
+			$filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
+			$filename_short = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_short.txt';
 
             // put raw contents
             file_put_contents(
@@ -147,31 +148,41 @@ class gw_wp_update_log {
             $plugin_install_success = get_class($upgrader_object->skin->result) != 'WP_Error';
             $plugin_upgraded_version_data = get_plugin_data(WP_PLUGIN_DIR.'/'.$options['plugins'][0], false);
 
-            // generate text to write to file
-            $text = "";
-            if($options['type'] == 'plugin') {
-                $text = date("Y-m-d H:i:s")." ".($plugin_install_success?'<span style="color:green;">Erfolg</span>':'<span style="color:red;">Fehler</span>')."\nPlugin ".$plugin_info['Name'].' von Version '.$plugin_info['Version'].' auf Version '.$plugin_upgraded_version_data['Version']."\n\n";
-            }
-            if($options['type'] == 'core') {
-                $text = date("Y-m-d H:i:s")." ".($plugin_install_success?'<span style="color:green;">Erfolg</span>':'<span style="color:red;">Fehler</span>')."\nWordPress Basissoftware von Version ".get_bloginfo( 'version' )."\n\n";
-            }
+			// generate short text to write to file
+			$short_text = "";
+			if($options['type'] == 'plugin') {
+				$short_text = "Plugin ".$plugin_info['Name'].' von Version '.$plugin_info['Version'].' auf Version '.$plugin_upgraded_version_data['Version'];
+			}
+			if($options['type'] == 'core') {
+				$short_text = "WordPress Basissoftware von Version ".get_bloginfo( 'version' )."\n\n";
+			}
 
+            // generate long text to write to file
+			if($options['type'] == 'plugin' || $options['type'] == 'core') {
+				$text = date("Y-m-d H:i:s") . " " . ($plugin_install_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>') . "\n" . $short_text . "\n\n";
+			}
 
-                file_put_contents(
-                $filename
-                ,$text
-                ,FILE_APPEND
-            );
+			// append long text to log file
+			file_put_contents(
+				$filename
+				,$text
+				,FILE_APPEND
+			);
+
+			// append short text to log file
+			file_put_contents(
+				$filename_short
+				,(file_exists($filename_short)?', ':'').$short_text
+				,FILE_APPEND
+			);
         } else {
-            /*
-            $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw_else.txt';
+            $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw_other.txt';
             // put raw contents
             file_put_contents(
                 $filename_raw
                 ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
                 ,FILE_APPEND
             );
-            */
         }
     }
 
