@@ -3,10 +3,10 @@
 /*
 Plugin Name: Update log
 Plugin URI:
-Description: A plugin that logs Update activitys in a log file.
-Version: 0.2
+Description: A plugin that logs Update activities in a log file.
+Version: 0.3
 Author: Gregor Wendland
-Author URI: https://gewend.de
+Author URI: https://gregor-wendland.com
 License:           GPL-3.0
 License URI:       http://www.gnu.org/licenses/gpl-3.0.txt
 
