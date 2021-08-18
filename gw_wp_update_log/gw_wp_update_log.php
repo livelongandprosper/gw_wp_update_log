@@ -145,7 +145,9 @@ class gw_wp_update_log {
 
             // put contents nicely
             $plugin_info = $upgrader_object->skin->plugin_info;
-            $plugin_install_success = get_class($upgrader_object->skin->result) != 'WP_Error';
+            if(is_object($upgrader_object->skin->result)) {
+            	$plugin_install_success = get_class($upgrader_object->skin->result) != 'WP_Error';
+			}
             $plugin_upgraded_version_data = get_plugin_data(WP_PLUGIN_DIR.'/'.$options['plugins'][0], false);
 
 			// generate short text to write to file
