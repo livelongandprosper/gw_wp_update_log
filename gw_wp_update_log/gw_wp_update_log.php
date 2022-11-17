@@ -34,8 +34,6 @@ if ( !defined( 'WPINC' ) ) {
 define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
 define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
 
-define('WP_DEBUG', true);
-
 class gw_wp_update_log {
 
 	private $_gw_wp_update_log_dir = '';
