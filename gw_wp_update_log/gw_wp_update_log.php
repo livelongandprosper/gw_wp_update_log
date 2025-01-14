@@ -86,7 +86,7 @@ class gw_wp_update_log {
         $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
         file_put_contents(
             $filename
-            ,date("Y-m-d H:i:s")." - plugin deactivated\n"
+            ,date("Y-m-d H:i:s")." - plugin activated\n"
             ,FILE_APPEND
         );
 
