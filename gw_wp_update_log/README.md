@@ -1,5 +1,5 @@
 # Update URLs #
-**Contributor:** Gregor Wendland
+**Contributor:** Gregor Wendland (GW)
 
 **Tags:** update log
 
@@ -28,6 +28,16 @@ Install Update log like you would install any other WordPress plugin.
 
 
 ## Changelog ##
+### 0.4 ###
+* Security & robustness improvements
+    * escape log output in backend (XSS protection)
+    * validate and check capability for the `raw` GET parameter
+    * protect log directory against direct web access (`index.php`/`.htaccess`)
+    * automatic log rotation via daily WP-Cron job
+    * proper error handling for `mkdir()`/`file_put_contents()`
+    * avoid race conditions when writing log files (`LOCK_EX`)
+    * fix invalid capability used for the admin menu page
+
 ### 0.1 ###
 * Initial release
     * logs Plugin Updates and WordPress Updates

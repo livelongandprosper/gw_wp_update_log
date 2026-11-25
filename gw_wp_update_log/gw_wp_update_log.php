@@ -4,7 +4,7 @@
 Plugin Name: Update log
 Plugin URI:
 Description: A plugin that logs Update activities in a log file.
-Version: 0.3
+Version: 0.4
 Author: Gregor Wendland
 Author URI: https://gregor-wendland.com
 License:           GPL-3.0
@@ -33,6 +33,11 @@ if ( !defined( 'WPINC' ) ) {
 // CONSTANTS
 define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
 define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
+
+// number of days log files are kept before they get automatically deleted
+if ( !defined( 'GW_WP_UPDATE_LOG_RETENTION_DAYS' ) ) {
+    define( 'GW_WP_UPDATE_LOG_RETENTION_DAYS', 90 );
+}
 
 class gw_wp_update_log {
 
@@ -67,6 +72,9 @@ class gw_wp_update_log {
         }
 
         add_action( 'upgrader_process_complete', array($this, 'on_upgrader_process_complete'),10, 2);
+
+        // scheduled cleanup of old log files
+        add_action( 'gw_wp_update_log_cleanup', array( $this, 'cleanup_old_log_files' ) );
     }
 
     /**
@@ -80,15 +88,18 @@ class gw_wp_update_log {
      * activate plugin
      */
     public function on_plugin_activate() {
-        if( !file_exists($this->_gw_wp_update_log_dir) ) {
-            mkdir($this->_gw_wp_update_log_dir, 0770);
-        }
+        $this->ensure_log_dir_exists_and_protected();
+
         $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
-        file_put_contents(
+        $this->write_log_file(
             $filename
             ,date("Y-m-d H:i:s")." - plugin activated\n"
-            ,FILE_APPEND
         );
+
+        // schedule daily cleanup of old log files if not already scheduled
+        if( !wp_next_scheduled( 'gw_wp_update_log_cleanup' ) ) {
+            wp_schedule_event( time(), 'daily', 'gw_wp_update_log_cleanup' );
+        }
 
         load_plugin_textdomain( $this->_plugin_text_domain, false, basename( dirname( __FILE__ ) ) . '/languages/');
     }
@@ -98,11 +109,100 @@ class gw_wp_update_log {
      */
     public function on_plugin_deactivate() {
         $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
-        file_put_contents(
+        $this->write_log_file(
             $filename
             ,date("Y-m-d H:i:s")." - plugin deactivated\n"
-            ,FILE_APPEND
         );
+
+        wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
+    }
+
+    /**
+     * makes sure the log directory exists and is protected against direct web access
+     * (via index.php and .htaccess), and tries to create it if necessary.
+     *
+     * @return bool true if the directory exists (and is writable) after this call
+     */
+    private function ensure_log_dir_exists_and_protected() {
+        if( !file_exists($this->_gw_wp_update_log_dir) ) {
+            if( !mkdir($this->_gw_wp_update_log_dir, 0750, true) && !is_dir($this->_gw_wp_update_log_dir) ) {
+                error_log('gw_wp_update_log: could not create log directory '.$this->_gw_wp_update_log_dir);
+                return false;
+            }
+        }
+
+        // silence directory listing
+        $index_file = $this->_gw_wp_update_log_dir.'index.php';
+        if( !file_exists($index_file) ) {
+            @file_put_contents($index_file, "<?php\n// silence!\n");
+        }
+
+        // block direct web access on Apache/LiteSpeed servers
+        $htaccess_file = $this->_gw_wp_update_log_dir.'.htaccess';
+        if( !file_exists($htaccess_file) ) {
+            @file_put_contents($htaccess_file, "Require all denied\n\nOrder allow,deny\nDeny from all\n");
+        }
+
+        return is_dir($this->_gw_wp_update_log_dir);
+    }
+
+    /**
+     * writes content to a log file, making sure the log directory exists,
+     * avoiding race conditions via LOCK_EX and logging failures.
+     *
+     * @param string $filename absolute path of the file to write to
+     * @param string $content content to append (or write, see $overwrite)
+     * @param bool $overwrite if true, the file gets overwritten instead of appended to
+     * @return bool true on success, false on failure
+     */
+    private function write_log_file( $filename, $content, $overwrite = false ) {
+        if( !$this->ensure_log_dir_exists_and_protected() ) {
+            return false;
+        }
+
+        $flags = $overwrite ? LOCK_EX : ( FILE_APPEND | LOCK_EX );
+        $result = @file_put_contents( $filename, $content, $flags );
+
+        if( $result === false ) {
+            error_log('gw_wp_update_log: could not write to log file '.$filename);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * deletes log files older than GW_WP_UPDATE_LOG_RETENTION_DAYS days
+     */
+    public function cleanup_old_log_files() {
+        if( !is_dir($this->_gw_wp_update_log_dir) ) {
+            return;
+        }
+
+        $retention_seconds = GW_WP_UPDATE_LOG_RETENTION_DAYS * DAY_IN_SECONDS;
+        $threshold = time() - $retention_seconds;
+
+        $log_files = scandir($this->_gw_wp_update_log_dir);
+        if( !$log_files ) {
+            return;
+        }
+
+        foreach( $log_files as $log_file ) {
+            // never delete our protection files
+            if( $log_file === 'index.php' || $log_file === '.htaccess' ) {
+                continue;
+            }
+
+            $file_to_check = $this->_gw_wp_update_log_dir.$log_file;
+            if( is_file($file_to_check) && strpos($log_file, '.') !== 0 ) {
+                $mtime = filemtime($file_to_check);
+                if( $mtime !== false && $mtime < $threshold ) {
+                    if( !@unlink($file_to_check) ) {
+                        error_log('gw_wp_update_log: could not delete old log file '.$file_to_check);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -112,7 +212,7 @@ class gw_wp_update_log {
         add_management_page(
             __('Update logs', $this->_plugin_text_domain),
             __('Update log', $this->_plugin_text_domain),
-            'administrator',
+            'manage_options',
             'gw_wp_display_update_log_page',
             array($this,'gw_wp_display_update_log_page'));
     }
@@ -135,10 +235,9 @@ class gw_wp_update_log {
 			$filename_short = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_short.txt';
 
             // put raw contents
-            file_put_contents(
+            $this->write_log_file(
                 $filename_raw
                 ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
-                ,FILE_APPEND
             );
 
             // put contents nicely
@@ -163,25 +262,22 @@ class gw_wp_update_log {
 			}
 
 			// append long text to log file
-			file_put_contents(
+			$this->write_log_file(
 				$filename
 				,$text
-				,FILE_APPEND
 			);
 
 			// append short text to log file
-			file_put_contents(
+			$this->write_log_file(
 				$filename_short
 				,(file_exists($filename_short)?', ':'').$short_text
-				,FILE_APPEND
 			);
         } else {
             $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw_other.txt';
             // put raw contents
-            file_put_contents(
+            $this->write_log_file(
                 $filename_raw
                 ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
-                ,FILE_APPEND
             );
         }
     }
@@ -190,10 +286,16 @@ class gw_wp_update_log {
      * displays the backend page of options logs
      */
     public function gw_wp_display_update_log_page() {
+        if( !current_user_can( 'manage_options' ) ) {
+            wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
+        }
+
+        $show_raw = isset( $_GET['raw'] ) && sanitize_text_field( wp_unslash( $_GET['raw'] ) ) === '1';
+
         echo '<div class="wrap">';
         // header of page
-        echo '<h1>'.__('Update logs', $this->_plugin_text_domain).'</h1>';
-        echo '<p>'.__('Add GET param raw=1 to URL so you can see raw log files ', $this->_plugin_text_domain).'</p><hr>';
+        echo '<h1>'.esc_html__('Update logs', $this->_plugin_text_domain).'</h1>';
+        echo '<p>'.esc_html__('Add GET param raw=1 to URL so you can see raw log files ', $this->_plugin_text_domain).'</p><hr>';
         echo '<p>';
         $log_files = scandir($this->_gw_wp_update_log_dir, SCANDIR_SORT_DESCENDING);
         if($log_files) {
@@ -201,17 +303,17 @@ class gw_wp_update_log {
                 $file_to_display = $this->_gw_wp_update_log_dir.$log_file;
                 if(
                 	is_file($file_to_display)
-					&& (strpos($log_file, '_raw') === false || $_GET['raw'])
+					&& (strpos($log_file, '_raw') === false || $show_raw)
 					&& (strpos($log_file, '.') !== 0)
 				) {
-                    echo '<h2>'.$log_file.'</h2>';
+                    echo '<h2>'.esc_html($log_file).'</h2>';
                     if(stristr($log_file, 'short') !== false) {
 						echo '<textarea style="width: 100%;height: 200px;" readonly="readonly">';
-						echo file_get_contents($this->_gw_wp_update_log_dir.$log_file);
+						echo esc_textarea(file_get_contents($file_to_display));
 						echo '</textarea>';
 					} else {
 						echo '<pre>';
-						echo file_get_contents($this->_gw_wp_update_log_dir.$log_file);
+						echo esc_html(file_get_contents($file_to_display));
 						echo '</pre>';
 					}
                     echo '<hr>';
