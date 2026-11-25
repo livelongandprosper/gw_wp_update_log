@@ -11,13 +11,11 @@ die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.or
 - Automatisiertes Build- und Packaging-Skript (`build.sh`) zur Erstellung von installationsfertigen WordPress-Plugin-ZIP-Dateien unter `dist/` samt LESS-Kompilierung.
 - Schutz des Log-Verzeichnisses (`wp-content/gw_wp_update_logs/`) gegen direkten
   Web-Zugriff durch automatisch angelegte `index.php` und `.htaccess`.
-- Automatische Log-Rotation: Log-Dateien werden per täglichem WP-Cron-Job
-  (`gw_wp_update_log_cleanup`) gelöscht, sobald sie älter als
-  `GW_WP_UPDATE_LOG_RETENTION_DAYS` (Standard: 90 Tage) sind.
 - Fehlerbehandlung für `mkdir()` und `file_put_contents()`: Schreibfehler werden nun via
   `error_log()` protokolliert statt stillschweigend ignoriert.
 - Schutz gegen Race Conditions beim Schreiben der Log-Dateien durch `LOCK_EX`.
 - Unterstützung für Bulk-Updates mehrerer Plugins in einem Vorgang.
+- Dauerhafte Aufbewahrung aller Log-Dateien (keine automatische Löschung).
 
 ### Geändert
 - Ausgabe von Dateinamen und Dateiinhalten in `gw_wp_display_update_log_page()` wird jetzt

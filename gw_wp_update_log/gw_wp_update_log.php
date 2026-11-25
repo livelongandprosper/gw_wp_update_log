@@ -34,11 +34,6 @@ if ( !defined( 'WPINC' ) ) {
 define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
 define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
 
-// number of days log files are kept before they get automatically deleted
-if ( !defined( 'GW_WP_UPDATE_LOG_RETENTION_DAYS' ) ) {
-    define( 'GW_WP_UPDATE_LOG_RETENTION_DAYS', 90 );
-}
-
 class gw_wp_update_log {
 
 	private $_gw_wp_update_log_dir = '';
@@ -72,9 +67,6 @@ class gw_wp_update_log {
         }
 
         add_action( 'upgrader_process_complete', array($this, 'on_upgrader_process_complete'),10, 2);
-
-        // scheduled cleanup of old log files
-        add_action( 'gw_wp_update_log_cleanup', array( $this, 'cleanup_old_log_files' ) );
     }
 
     /**
@@ -96,10 +88,8 @@ class gw_wp_update_log {
             ,date("Y-m-d H:i:s")." - plugin activated\n"
         );
 
-        // schedule daily cleanup of old log files if not already scheduled
-        if( !wp_next_scheduled( 'gw_wp_update_log_cleanup' ) ) {
-            wp_schedule_event( time(), 'daily', 'gw_wp_update_log_cleanup' );
-        }
+        // ensure any legacy cleanup cron hook is removed
+        wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
 
         load_plugin_textdomain( $this->_plugin_text_domain, false, basename( dirname( __FILE__ ) ) . '/languages/');
     }
@@ -169,40 +159,6 @@ class gw_wp_update_log {
         }
 
         return true;
-    }
-
-    /**
-     * deletes log files older than GW_WP_UPDATE_LOG_RETENTION_DAYS days
-     */
-    public function cleanup_old_log_files() {
-        if( !is_dir($this->_gw_wp_update_log_dir) ) {
-            return;
-        }
-
-        $retention_seconds = GW_WP_UPDATE_LOG_RETENTION_DAYS * DAY_IN_SECONDS;
-        $threshold = time() - $retention_seconds;
-
-        $log_files = scandir($this->_gw_wp_update_log_dir);
-        if( !$log_files ) {
-            return;
-        }
-
-        foreach( $log_files as $log_file ) {
-            // never delete our protection files
-            if( $log_file === 'index.php' || $log_file === '.htaccess' ) {
-                continue;
-            }
-
-            $file_to_check = $this->_gw_wp_update_log_dir.$log_file;
-            if( is_file($file_to_check) && strpos($log_file, '.') !== 0 ) {
-                $mtime = filemtime($file_to_check);
-                if( $mtime !== false && $mtime < $threshold ) {
-                    if( !@unlink($file_to_check) ) {
-                        error_log('gw_wp_update_log: could not delete old log file '.$file_to_check);
-                    }
-                }
-            }
-        }
     }
 
     /**

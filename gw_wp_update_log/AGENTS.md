@@ -35,17 +35,15 @@ Die gesamte Funktionalität steckt in der Klasse `gw_wp_update_log` in
 
 - `on_plugin_activate()` / `on_plugin_deactivate()` – schreiben einen Log-Eintrag bei
   Aktivierung/Deaktivierung; die Aktivierung richtet zusätzlich den geschützten
-  Log-Ordner ein und plant den täglichen Cleanup-Cron-Job.
+  Log-Ordner ein und entfernt eventuell vorhandene alte Cleanup-Cron-Jobs.
 - `on_upgrader_process_complete()` – Hook auf `upgrader_process_complete`; schreibt bei
   Plugin- oder Core-Updates drei Dateien pro Tag: eine "raw"-Datei (Debug-Dump via
   `print_r`), eine normale Log-Datei und eine "short"-Datei (kommagetrennte Kurzfassung,
-  gedacht zum Copy-Paste in E-Mails).
+  gedacht zum Copy-Paste in E-Mails). Unterstützt Bulk-Updates aller übergebenen Plugins.
 - `ensure_log_dir_exists_and_protected()` – legt das Log-Verzeichnis samt `index.php` und
   `.htaccess` an, falls diese fehlen.
 - `write_log_file()` – zentrale Schreibmethode für alle Log-Dateien; nutzt `LOCK_EX` gegen
   Race Conditions und protokolliert Schreibfehler via `error_log()`.
-- `cleanup_old_log_files()` – an den Cron-Hook `gw_wp_update_log_cleanup` gebunden; löscht
-  Log-Dateien, die älter als `GW_WP_UPDATE_LOG_RETENTION_DAYS` sind.
 - `gw_wp_display_update_log_page()` – rendert die Backend-Seite und listet alle Dateien im
   Log-Verzeichnis auf; mit `?raw=1` werden auch die Raw-Dateien angezeigt. Prüft
   `current_user_can( 'manage_options' )` und escaped Dateinamen/-inhalte.
@@ -60,8 +58,8 @@ Die gesamte Funktionalität steckt in der Klasse `gw_wp_update_log` in
   werden.
 - **Textdomain**: `gw_wp_update_log`. Alle sichtbaren Strings müssen über `__()`/`_e()` mit
   dieser Textdomain lokalisiert werden.
-- **Konstanten**: `GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH` und `GW_WP_UPDATEURLS_PLUGIN_ROOT_URI`
-  sind bereits definiert und sollten für Pfad-/URL-Bildung genutzt werden statt neuer
+- **Konstanten**: `GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH` und `GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI`
+  sind definiert und sollten für Pfad-/URL-Bildung genutzt werden statt neuer
   hartcodierter Pfade.
 - **Versionierung**: Die Versionsnummer steht im Plugin-Header von
   `gw_wp_update_log.php` (`Version: x.y`) und muss beim Release synchron mit
@@ -70,9 +68,9 @@ Die gesamte Funktionalität steckt in der Klasse `gw_wp_update_log` in
   hartkodiert (siehe `on_upgrader_process_complete()`); neue UI-Texte sollten über die
   Textdomain lokalisiert werden statt hartkodiert zu sein.
 
-## Behobene Schwachstellen (Stand v0.4)
+## Behobene Schwachstellen & Verbesserungen (Stand v0.4)
 
-Die folgenden, zuvor dokumentierten Schwachstellen wurden in v0.4 behoben:
+Die folgenden Punkte wurden in v0.4 behoben bzw. implementiert:
 
 1. **Escaping**: `gw_wp_display_update_log_page()` gibt Dateinamen und -inhalte jetzt über
    `esc_html()`/`esc_textarea()` aus.
@@ -81,21 +79,22 @@ Die folgenden, zuvor dokumentierten Schwachstellen wurden in v0.4 behoben:
    `current_user_can( 'manage_options' )`-Check zu Beginn der Methode.
 3. **Verzeichnisschutz**: `ensure_log_dir_exists_and_protected()` legt `index.php` und
    `.htaccess` im Log-Ordner an.
-4. **Log-Rotation**: `cleanup_old_log_files()` läuft täglich per WP-Cron und löscht alte
-   Log-Dateien (Standard-Aufbewahrung: `GW_WP_UPDATE_LOG_RETENTION_DAYS` = 90 Tage).
-5. **Fehlerbehandlung**: `write_log_file()` und `ensure_log_dir_exists_and_protected()`
+4. **Fehlerbehandlung**: `write_log_file()` und `ensure_log_dir_exists_and_protected()`
    prüfen Rückgabewerte und protokollieren Fehler via `error_log()`.
-6. **Race Conditions**: Alle Schreibvorgänge laufen über `write_log_file()` mit `LOCK_EX`.
+5. **Race Conditions**: Alle Schreibvorgänge laufen über `write_log_file()` mit `LOCK_EX`.
+6. **Bulk-Updates & Core-Update-Robustheit**: `on_upgrader_process_complete()` unterstützt
+   Massen-Updates mehrerer Plugins via Schleife und ist unter PHP 8+ gegen fehlende Keys
+   bei Core-Updates abgesichert.
+7. **Dauerhafte Log-Aufbewahrung**: Log-Dateien werden dauerhaft im Log-Ordner aufbewahrt
+   (keine automatische Löschung/Rotation).
 
 Zusätzlich wurde die im Admin-Menü verwendete, ungültige Capability `administrator` durch
-`manage_options` ersetzt.
+`manage_options` ersetzt und der Konstanten-Präfix auf `GW_WP_UPDATE_LOG_*` vereinheitlicht.
 
 ## Offene Punkte / worauf Agents weiterhin achten sollten
 
 - Es gibt weiterhin **keine automatisierten Tests** (siehe Abschnitt "Testen").
 - Die Einrückung im Bestandscode ist weiterhin uneinheitlich (Tabs/Leerzeichen gemischt).
-- `on_upgrader_process_complete()` geht implizit davon aus, dass `$options['plugins'][0]`
-  gesetzt ist; bei Multi-Plugin-Updates wird nur das erste Plugin ausgewertet.
 
 ## Testen
 
