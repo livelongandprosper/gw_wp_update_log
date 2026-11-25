@@ -5,18 +5,10 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
-## [Unreleased]
-
-### Hinzugefügt
-- Automatisiertes Build- und Packaging-Skript (`build.sh`) zur Erstellung von installationsfertigen WordPress-Plugin-ZIP-Dateien unter `dist/` samt LESS-Kompilierung.
-
-### Noch offen (weiterhin vorgeschlagen)
-- Automatisierte Tests (z. B. PHPUnit mit `WP_Mock`/Brain Monkey).
-- Vereinheitlichung der Einrückung (Tabs vs. Leerzeichen) im gesamten Code.
-
 ## [0.4]
 
 ### Hinzugefügt
+- Automatisiertes Build- und Packaging-Skript (`build.sh`) zur Erstellung von installationsfertigen WordPress-Plugin-ZIP-Dateien unter `dist/` samt LESS-Kompilierung.
 - Schutz des Log-Verzeichnisses (`wp-content/gw_wp_update_logs/`) gegen direkten
   Web-Zugriff durch automatisch angelegte `index.php` und `.htaccess`.
 - Automatische Log-Rotation: Log-Dateien werden per täglichem WP-Cron-Job
@@ -25,6 +17,7 @@ die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.or
 - Fehlerbehandlung für `mkdir()` und `file_put_contents()`: Schreibfehler werden nun via
   `error_log()` protokolliert statt stillschweigend ignoriert.
 - Schutz gegen Race Conditions beim Schreiben der Log-Dateien durch `LOCK_EX`.
+- Unterstützung für Bulk-Updates mehrerer Plugins in einem Vorgang.
 
 ### Geändert
 - Ausgabe von Dateinamen und Dateiinhalten in `gw_wp_display_update_log_page()` wird jetzt
@@ -34,6 +27,11 @@ die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.or
   verifiziert.
 - Die im Admin-Menü verwendete Capability wurde von der ungültigen Rollen-Bezeichnung
   `administrator` auf die korrekte Capability `manage_options` korrigiert.
+- Namensraum-Bereinigung: Konstanten wurden von `GW_WP_UPDATEURLS_*` zu `GW_WP_UPDATE_LOG_*` korrigiert.
+
+### Behoben
+- PHP 8+ Kompatibilität und Warning-Behebung bei WordPress-Core-Updates (fehlender `$options['plugins']`-Schlüssel).
+- Absicherung der `get_plugin_data()`-Verfügbarkeit bei Cron- und CLI-Aufrufen via `require_once`.
 
 ## [0.3]
 

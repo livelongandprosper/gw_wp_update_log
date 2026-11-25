@@ -31,8 +31,8 @@ if ( !defined( 'WPINC' ) ) {
 }
 
 // CONSTANTS
-define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
-define( 'GW_WP_UPDATEURLS_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
+define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
+define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
 
 // number of days log files are kept before they get automatically deleted
 if ( !defined( 'GW_WP_UPDATE_LOG_RETENTION_DAYS' ) ) {
@@ -223,9 +223,9 @@ class gw_wp_update_log {
      */
     public function on_upgrader_process_complete( $upgrader_object, $options ) {
         if(
-            $options['action'] == 'update'
-            &&
-            (
+            isset( $options['action'] ) && $options['action'] == 'update'
+            && isset( $options['type'] )
+            && (
                    $options['type'] == 'plugin'
                 || $options['type'] == 'core'
             )
@@ -240,38 +240,53 @@ class gw_wp_update_log {
                 ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
             );
 
-            // put contents nicely
-            $plugin_info = $upgrader_object->skin->plugin_info;
-            if(is_object($upgrader_object->skin->result)) {
-            	$plugin_install_success = get_class($upgrader_object->skin->result) != 'WP_Error';
-			}
-            $plugin_upgraded_version_data = get_plugin_data(WP_PLUGIN_DIR.'/'.$options['plugins'][0], false);
+            // determine success status
+            $is_success = true;
+            if( isset( $upgrader_object->skin->result ) ) {
+                if( is_wp_error( $upgrader_object->skin->result ) || $upgrader_object->skin->result === false ) {
+                    $is_success = false;
+                }
+            }
 
-			// generate short text to write to file
-			$short_text = "";
-			if($options['type'] == 'plugin') {
-				$short_text = "Plugin ".$plugin_info['Name'].' von Version '.$plugin_info['Version'].' auf Version '.$plugin_upgraded_version_data['Version'];
-			}
-			if($options['type'] == 'core') {
-				$short_text = "WordPress Basissoftware von Version ".get_bloginfo( 'version' )."\n\n";
-			}
+            if( $options['type'] == 'plugin' ) {
+                if( !function_exists( 'get_plugin_data' ) ) {
+                    require_once ABSPATH . 'wp-admin/includes/plugin.php';
+                }
 
-            // generate long text to write to file
-			if($options['type'] == 'plugin' || $options['type'] == 'core') {
-				$text = date("Y-m-d H:i:s") . " " . ($plugin_install_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>') . "\n" . $short_text . "\n\n";
-			}
+                $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
+                $skin_plugin_info = isset( $upgrader_object->skin->plugin_info ) && is_array( $upgrader_object->skin->plugin_info ) ? $upgrader_object->skin->plugin_info : null;
 
-			// append long text to log file
-			$this->write_log_file(
-				$filename
-				,$text
-			);
+                foreach( $plugins as $plugin_file_rel ) {
+                    $plugin_abs_path = WP_PLUGIN_DIR . '/' . $plugin_file_rel;
+                    $plugin_data = file_exists( $plugin_abs_path ) ? get_plugin_data( $plugin_abs_path, false, false ) : array();
 
-			// append short text to log file
-			$this->write_log_file(
-				$filename_short
-				,(file_exists($filename_short)?', ':'').$short_text
-			);
+                    $plugin_name = !empty( $plugin_data['Name'] ) ? $plugin_data['Name'] : ( $skin_plugin_info && !empty( $skin_plugin_info['Name'] ) ? $skin_plugin_info['Name'] : $plugin_file_rel );
+                    $new_version = !empty( $plugin_data['Version'] ) ? $plugin_data['Version'] : '';
+                    $old_version = ( $skin_plugin_info && !empty( $skin_plugin_info['Version'] ) ) ? $skin_plugin_info['Version'] : '';
+
+                    if( $old_version && $new_version && $old_version !== $new_version ) {
+                        $short_text = 'Plugin ' . $plugin_name . ' von Version ' . $old_version . ' auf Version ' . $new_version;
+                    } elseif( $new_version ) {
+                        $short_text = 'Plugin ' . $plugin_name . ' auf Version ' . $new_version;
+                    } else {
+                        $short_text = 'Plugin ' . $plugin_name . ' aktualisiert';
+                    }
+
+                    $status_label = $is_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>';
+                    $text = date("Y-m-d H:i:s") . " " . $status_label . "\n" . $short_text . "\n\n";
+
+                    $this->write_log_file( $filename, $text );
+                    $this->write_log_file( $filename_short, (file_exists($filename_short) ? ', ' : '') . $short_text );
+                }
+            } elseif( $options['type'] == 'core' ) {
+                $wp_version = get_bloginfo( 'version' );
+                $short_text = "WordPress Basissoftware auf Version " . $wp_version;
+                $status_label = $is_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>';
+                $text = date("Y-m-d H:i:s") . " " . $status_label . "\n" . $short_text . "\n\n";
+
+                $this->write_log_file( $filename, $text );
+                $this->write_log_file( $filename_short, (file_exists($filename_short) ? ', ' : '') . $short_text );
+            }
         } else {
             $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw_other.txt';
             // put raw contents
@@ -329,8 +344,8 @@ class gw_wp_update_log {
     public function enqueue_backend_css()
     {
 		$backend_stylsheet_string = "";
-        if(file_exists(GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH . 'src/css/backend_style.css')) {
-            $backend_stylsheet_string .= @file_get_contents(GW_WP_UPDATEURLS_PLUGIN_ROOT_PATH . 'src/css/backend_style.css');
+        if(file_exists(GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH . 'src/css/backend_style.css')) {
+            $backend_stylsheet_string .= @file_get_contents(GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH . 'src/css/backend_style.css');
             if($backend_stylsheet_string) {
                 echo '<style>' . $backend_stylsheet_string . '</style>';
             }
