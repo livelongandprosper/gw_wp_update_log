@@ -24,9 +24,9 @@ gw_wp_update_log/
 └── LICENSE.txt                # GPL-3.0
 ```
 
-Es gibt aktuell **keine** Build-Pipeline, keinen Composer/NPM-Setup und keine automatisierten
-Tests. Das LESS-File in `src/css/backend_style.less` muss manuell zu `backend_style.css`
-kompiliert werden.
+Es gibt aktuell keinen Composer/NPM-Setup und keine automatisierten Tests.
+Für das automatisierte Packaging und die LESS-Kompilierung steht das Skript
+`./build.sh` zur Verfügung.
 
 ## Kernlogik
 
@@ -113,4 +113,5 @@ verwenden, um WordPress-Hooks zu mocken, statt eine vollständige WP-Instanz vor
 
 1. Version im Plugin-Header (`gw_wp_update_log.php`) erhöhen.
 2. Neuen Abschnitt in `CHANGELOG.md` (und ggf. `README.md`) ergänzen.
-3. Änderungen committen und taggen (`vX.Y`).
+3. Release-Paket mit `./build.sh` erstellen (erzeugt ZIP-Dateien unter `dist/`).
+4. Änderungen committen und taggen (`vX.Y`).

@@ -7,6 +7,9 @@ die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.or
 
 ## [Unreleased]
 
+### Hinzugefügt
+- Automatisiertes Build- und Packaging-Skript (`build.sh`) zur Erstellung von installationsfertigen WordPress-Plugin-ZIP-Dateien unter `dist/` samt LESS-Kompilierung.
+
 ### Noch offen (weiterhin vorgeschlagen)
 - Automatisierte Tests (z. B. PHPUnit mit `WP_Mock`/Brain Monkey).
 - Vereinheitlichung der Einrückung (Tabs vs. Leerzeichen) im gesamten Code.
