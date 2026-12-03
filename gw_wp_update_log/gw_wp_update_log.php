@@ -3,10 +3,14 @@
 /*
 Plugin Name: Update log
 Plugin URI:
-Description: A plugin that logs Update activities in a log file.
-Version: 0.4
+Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
+Version: 0.5
+Requires at least: 5.5
+Requires PHP: 7.0
 Author: Gregor Wendland
 Author URI: https://gregor-wendland.com
+Text Domain: gw_wp_update_log
+Domain Path: /languages
 License:           GPL-3.0
 License URI:       http://www.gnu.org/licenses/gpl-3.0.txt
 
@@ -27,286 +31,702 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 // exit if this file is not called via wordpress
 if ( !defined( 'WPINC' ) ) {
-    exit;
+	exit;
 }
 
 // CONSTANTS
-define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__) );
-define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__) );
+define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__ ) );
+define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__ ) );
 
 class gw_wp_update_log {
 
-	private $_gw_wp_update_log_dir = '';
+	/** option that holds all log entries */
+	const OPTION_ENTRIES = 'gw_wp_update_log_entries';
 
-    /**
-     * textdomain of plugin
-     * @var string
-     */
-    private $_plugin_text_domain = 'gw_wp_update_log';
+	/** option that holds the e-mail settings (recipient, salutation, sender name) */
+	const OPTION_SETTINGS = 'gw_wp_update_log_settings';
 
-    /**
-     * gw_wp_acf_content_elements constructor.
-     */
-    public function __construct() {
-		$this->_gw_wp_update_log_dir = WP_CONTENT_DIR . '/gw_wp_update_logs/';
+	/** upper limit of stored entries, the oldest ones get dropped */
+	const MAX_ENTRIES = 1000;
 
-        register_activation_hook( __FILE__ , array( $this, 'on_plugin_activate' ) );
-        register_deactivation_hook( __FILE__ , array( $this, 'on_plugin_deactivate' ) );
+	/** slug of the backend page */
+	const PAGE_SLUG = 'gw_wp_display_update_log_page';
 
-        // init
-        add_action( 'init' , array($this, 'plugin_init'));
+	/** name of the nonce action and of the admin-post action */
+	const ACTION = 'gw_wp_update_log_action';
 
-        // admin menu
-        add_action( 'admin_menu' , array($this, 'add_admin_menu') );
+	/**
+	 * The only file names the legacy cleanup is allowed to delete: the log files
+	 * that versions up to 0.4 wrote into wp-content/gw_wp_update_logs/.
+	 */
+	const LEGACY_FILE_PATTERN = '/^\d{4}-\d{2}-\d{2}_gw_wp_update_log(_raw_other|_raw|_short)?\.txt$/';
 
-        if ( is_admin() ) {
-            // only backend styles
-            add_action('admin_head', array($this, 'enqueue_backend_css'));
-        } else {
-            // only frontend actions
-        }
+	/** exact contents of the helper files versions up to 0.4 created in the log directory */
+	const LEGACY_INDEX_CONTENT = "<?php\n// silence!\n";
+	const LEGACY_HTACCESS_CONTENT = "Require all denied\n\nOrder allow,deny\nDeny from all\n";
 
-        add_action( 'upgrader_process_complete', array($this, 'on_upgrader_process_complete'),10, 2);
-    }
+	/**
+	 * directory in which versions up to 0.4 stored their log files
+	 * @var string
+	 */
+	private $_legacy_log_dir = '';
 
-    /**
-     * initialize the plugin
-     */
-    public function plugin_init() {
-        load_plugin_textdomain( $this->_plugin_text_domain, false, basename( dirname( __FILE__ ) ) . '/languages/');
-    }
+	/**
+	 * textdomain of plugin
+	 * @var string
+	 */
+	private $_plugin_text_domain = 'gw_wp_update_log';
 
-    /**
-     * activate plugin
-     */
-    public function on_plugin_activate() {
-        $this->ensure_log_dir_exists_and_protected();
+	/**
+	 * name and version of plugins/themes right before they get updated,
+	 * keyed by "<type>:<plugin file or theme slug>"
+	 * @var array
+	 */
+	private $_pending = array();
 
-        $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
-        $this->write_log_file(
-            $filename
-            ,date("Y-m-d H:i:s")." - plugin activated\n"
-        );
+	/**
+	 * gw_wp_update_log constructor.
+	 */
+	public function __construct() {
+		$this->_legacy_log_dir = WP_CONTENT_DIR . '/gw_wp_update_logs/';
 
-        // ensure any legacy cleanup cron hook is removed
-        wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
+		register_activation_hook( __FILE__, array( $this, 'on_plugin_activate' ) );
+		register_deactivation_hook( __FILE__, array( $this, 'on_plugin_deactivate' ) );
 
-        load_plugin_textdomain( $this->_plugin_text_domain, false, basename( dirname( __FILE__ ) ) . '/languages/');
-    }
+		add_action( 'init', array( $this, 'plugin_init' ) );
+		add_action( 'admin_menu', array( $this, 'add_admin_menu' ) );
+		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle_admin_action' ) );
 
-    /**
-     * deactivate plugin
-     */
-    public function on_plugin_deactivate() {
-        $filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
-        $this->write_log_file(
-            $filename
-            ,date("Y-m-d H:i:s")." - plugin deactivated\n"
-        );
+		// remember the old version before an update starts ...
+		add_filter( 'upgrader_pre_download', array( $this, 'on_upgrader_pre_download' ), 10, 4 );
+		add_filter( 'upgrader_pre_install', array( $this, 'on_upgrader_pre_install' ), 10, 2 );
+		// ... and compare it with the installed version afterwards
+		add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_process_complete' ), 10, 2 );
+		// priority 1: WordPress itself redirects (and exits) on this hook after a manual core update
+		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ), 1, 1 );
+	}
 
-        wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
-    }
+	/**
+	 * initialize the plugin
+	 */
+	public function plugin_init() {
+		load_plugin_textdomain( $this->_plugin_text_domain, false, basename( dirname( __FILE__ ) ) . '/languages/' );
+	}
 
-    /**
-     * makes sure the log directory exists and is protected against direct web access
-     * (via index.php and .htaccess), and tries to create it if necessary.
-     *
-     * @return bool true if the directory exists (and is writable) after this call
-     */
-    private function ensure_log_dir_exists_and_protected() {
-        if( !file_exists($this->_gw_wp_update_log_dir) ) {
-            if( !mkdir($this->_gw_wp_update_log_dir, 0750, true) && !is_dir($this->_gw_wp_update_log_dir) ) {
-                error_log('gw_wp_update_log: could not create log directory '.$this->_gw_wp_update_log_dir);
-                return false;
-            }
-        }
+	/**
+	 * activate plugin
+	 */
+	public function on_plugin_activate() {
+		// ensure any legacy cleanup cron hook is removed
+		wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
+	}
 
-        // silence directory listing
-        $index_file = $this->_gw_wp_update_log_dir.'index.php';
-        if( !file_exists($index_file) ) {
-            @file_put_contents($index_file, "<?php\n// silence!\n");
-        }
+	/**
+	 * deactivate plugin
+	 */
+	public function on_plugin_deactivate() {
+		wp_clear_scheduled_hook( 'gw_wp_update_log_cleanup' );
+	}
 
-        // block direct web access on Apache/LiteSpeed servers
-        $htaccess_file = $this->_gw_wp_update_log_dir.'.htaccess';
-        if( !file_exists($htaccess_file) ) {
-            @file_put_contents($htaccess_file, "Require all denied\n\nOrder allow,deny\nDeny from all\n");
-        }
+	/**
+	 * adds admin menu pages
+	 */
+	public function add_admin_menu() {
+		add_management_page(
+			__( 'Update log', $this->_plugin_text_domain ),
+			__( 'Update log', $this->_plugin_text_domain ),
+			'manage_options',
+			self::PAGE_SLUG,
+			array( $this, 'gw_wp_display_update_log_page' )
+		);
+	}
 
-        return is_dir($this->_gw_wp_update_log_dir);
-    }
+	/* ---------------------------------------------------------------------
+	 * Recording updates
+	 * ------------------------------------------------------------------- */
 
-    /**
-     * writes content to a log file, making sure the log directory exists,
-     * avoiding race conditions via LOCK_EX and logging failures.
-     *
-     * @param string $filename absolute path of the file to write to
-     * @param string $content content to append (or write, see $overwrite)
-     * @param bool $overwrite if true, the file gets overwritten instead of appended to
-     * @return bool true on success, false on failure
-     */
-    private function write_log_file( $filename, $content, $overwrite = false ) {
-        if( !$this->ensure_log_dir_exists_and_protected() ) {
-            return false;
-        }
+	/**
+	 * @param mixed $reply
+	 * @param string $package
+	 * @param object $upgrader
+	 * @param array $hook_extra
+	 * @return mixed unchanged $reply
+	 */
+	public function on_upgrader_pre_download( $reply, $package = '', $upgrader = null, $hook_extra = array() ) {
+		$this->remember_current_version( $hook_extra );
+		return $reply;
+	}
 
-        $flags = $overwrite ? LOCK_EX : ( FILE_APPEND | LOCK_EX );
-        $result = @file_put_contents( $filename, $content, $flags );
+	/**
+	 * @param mixed $response
+	 * @param array $hook_extra
+	 * @return mixed unchanged $response
+	 */
+	public function on_upgrader_pre_install( $response, $hook_extra = array() ) {
+		$this->remember_current_version( $hook_extra );
+		return $response;
+	}
 
-        if( $result === false ) {
-            error_log('gw_wp_update_log: could not write to log file '.$filename);
-            return false;
-        }
+	/**
+	 * stores name and version of the plugin/theme that is about to be updated
+	 *
+	 * @param mixed $hook_extra
+	 */
+	private function remember_current_version( $hook_extra ) {
+		if( !is_array( $hook_extra ) ) {
+			return;
+		}
+		if( !empty( $hook_extra['plugin'] ) && is_string( $hook_extra['plugin'] ) ) {
+			$key = 'plugin:' . $hook_extra['plugin'];
+			if( !isset( $this->_pending[ $key ] ) ) {
+				$this->_pending[ $key ] = $this->read_plugin_info( $hook_extra['plugin'] );
+			}
+		} elseif( !empty( $hook_extra['theme'] ) && is_string( $hook_extra['theme'] ) ) {
+			$key = 'theme:' . $hook_extra['theme'];
+			if( !isset( $this->_pending[ $key ] ) ) {
+				$this->_pending[ $key ] = $this->read_theme_info( $hook_extra['theme'] );
+			}
+		}
+	}
 
-        return true;
-    }
+	/**
+	 * reads name and version of a plugin directly from its main file
+	 *
+	 * @param string $plugin_file plugin file relative to the plugins directory
+	 * @return array with the keys name and version
+	 */
+	private function read_plugin_info( $plugin_file ) {
+		$info = array( 'name' => '', 'version' => '' );
+		$path = WP_PLUGIN_DIR . '/' . $plugin_file;
+		if( validate_file( $plugin_file ) !== 0 || !is_file( $path ) ) {
+			return $info;
+		}
+		if( !function_exists( 'get_plugin_data' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$data = get_plugin_data( $path, false, false );
+		$info['name'] = isset( $data['Name'] ) ? (string) $data['Name'] : '';
+		$info['version'] = isset( $data['Version'] ) ? (string) $data['Version'] : '';
+		return $info;
+	}
 
-    /**
-     * adds admin menu pages
-     */
-    public function add_admin_menu() {
-        add_management_page(
-            __('Update logs', $this->_plugin_text_domain),
-            __('Update log', $this->_plugin_text_domain),
-            'manage_options',
-            'gw_wp_display_update_log_page',
-            array($this,'gw_wp_display_update_log_page'));
-    }
+	/**
+	 * reads name and version of a theme directly from its style.css
+	 * (wp_get_theme() may still return cached values right after an update)
+	 *
+	 * @param string $theme_slug directory name of the theme
+	 * @return array with the keys name and version
+	 */
+	private function read_theme_info( $theme_slug ) {
+		$info = array( 'name' => '', 'version' => '' );
+		if( validate_file( $theme_slug ) !== 0 ) {
+			return $info;
+		}
+		$path = get_theme_root( $theme_slug ) . '/' . $theme_slug . '/style.css';
+		if( !is_file( $path ) ) {
+			return $info;
+		}
+		$data = get_file_data( $path, array( 'Name' => 'Theme Name', 'Version' => 'Version' ) );
+		$info['name'] = isset( $data['Name'] ) ? (string) $data['Name'] : '';
+		$info['version'] = isset( $data['Version'] ) ? (string) $data['Version'] : '';
+		return $info;
+	}
 
-    /**
-     * @param $upgrader_object
-     * @param $options
-     */
-    public function on_upgrader_process_complete( $upgrader_object, $options ) {
-        if(
-            isset( $options['action'] ) && $options['action'] == 'update'
-            && isset( $options['type'] )
-            && (
-                   $options['type'] == 'plugin'
-                || $options['type'] == 'core'
-            )
-        ) {
-            $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw.txt';
-			$filename = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log.txt';
-			$filename_short = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_short.txt';
+	/**
+	 * logs plugin and theme updates
+	 *
+	 * @param object $upgrader_object
+	 * @param array $options
+	 */
+	public function on_upgrader_process_complete( $upgrader_object, $options ) {
+		if( !is_array( $options ) || !isset( $options['action'], $options['type'] ) || $options['action'] !== 'update' ) {
+			return;
+		}
+		$type = $options['type'];
+		if( $type !== 'plugin' && $type !== 'theme' ) {
+			return;
+		}
 
-            // put raw contents
-            $this->write_log_file(
-                $filename_raw
-                ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
-            );
+		// bulk updates pass "plugins"/"themes", single (e.g. automatic) updates pass "plugin"/"theme"
+		$items = array();
+		if( isset( $options[ $type . 's' ] ) && is_array( $options[ $type . 's' ] ) ) {
+			$items = $options[ $type . 's' ];
+		} elseif( isset( $options[ $type ] ) && is_string( $options[ $type ] ) ) {
+			$items = array( $options[ $type ] );
+		}
 
-            // determine success status
-            $is_success = true;
-            if( isset( $upgrader_object->skin->result ) ) {
-                if( is_wp_error( $upgrader_object->skin->result ) || $upgrader_object->skin->result === false ) {
-                    $is_success = false;
-                }
-            }
+		$entries = array();
+		foreach( $items as $item ) {
+			if( !is_string( $item ) ) {
+				continue;
+			}
+			$key = $type . ':' . $item;
+			// no remembered version = no update was attempted for this item (e.g. already up to date)
+			if( !isset( $this->_pending[ $key ] ) ) {
+				continue;
+			}
+			$old = $this->_pending[ $key ];
+			unset( $this->_pending[ $key ] );
 
-            if( $options['type'] == 'plugin' ) {
-                if( !function_exists( 'get_plugin_data' ) ) {
-                    require_once ABSPATH . 'wp-admin/includes/plugin.php';
-                }
+			$current = $type === 'plugin' ? $this->read_plugin_info( $item ) : $this->read_theme_info( $item );
 
-                $plugins = isset( $options['plugins'] ) && is_array( $options['plugins'] ) ? $options['plugins'] : array();
-                $skin_plugin_info = isset( $upgrader_object->skin->plugin_info ) && is_array( $upgrader_object->skin->plugin_info ) ? $upgrader_object->skin->plugin_info : null;
+			$name = $current['name'] !== '' ? $current['name'] : ( $old['name'] !== '' ? $old['name'] : $item );
+			$entries[] = array(
+				'time'     => time(),
+				'type'     => $type,
+				'slug'     => $item,
+				'name'     => $name,
+				'old'      => $old['version'],
+				'new'      => $current['version'],
+				// an update only counts as successful if the installed version actually changed
+				'success'  => $current['version'] !== '' && $current['version'] !== $old['version'],
+				'reported' => false,
+			);
+		}
+		$this->add_entries( $entries );
+	}
 
-                foreach( $plugins as $plugin_file_rel ) {
-                    $plugin_abs_path = WP_PLUGIN_DIR . '/' . $plugin_file_rel;
-                    $plugin_data = file_exists( $plugin_abs_path ) ? get_plugin_data( $plugin_abs_path, false, false ) : array();
+	/**
+	 * logs a WordPress core update
+	 *
+	 * @param string $new_version
+	 */
+	public function on_core_updated( $new_version ) {
+		// the running request still knows the version it was started with
+		$old_version = isset( $GLOBALS['wp_version'] ) ? (string) $GLOBALS['wp_version'] : '';
+		$new_version = (string) $new_version;
+		if( $new_version === '' || $new_version === $old_version ) {
+			return;
+		}
+		$this->add_entries( array( array(
+			'time'     => time(),
+			'type'     => 'core',
+			'slug'     => 'wordpress',
+			'name'     => 'WordPress',
+			'old'      => $old_version,
+			'new'      => $new_version,
+			'success'  => true,
+			'reported' => false,
+		) ) );
+	}
 
-                    $plugin_name = !empty( $plugin_data['Name'] ) ? $plugin_data['Name'] : ( $skin_plugin_info && !empty( $skin_plugin_info['Name'] ) ? $skin_plugin_info['Name'] : $plugin_file_rel );
-                    $new_version = !empty( $plugin_data['Version'] ) ? $plugin_data['Version'] : '';
-                    $old_version = ( $skin_plugin_info && !empty( $skin_plugin_info['Version'] ) ) ? $skin_plugin_info['Version'] : '';
+	/* ---------------------------------------------------------------------
+	 * Storage
+	 * ------------------------------------------------------------------- */
 
-                    if( $old_version && $new_version && $old_version !== $new_version ) {
-                        $short_text = 'Plugin ' . $plugin_name . ' von Version ' . $old_version . ' auf Version ' . $new_version;
-                    } elseif( $new_version ) {
-                        $short_text = 'Plugin ' . $plugin_name . ' auf Version ' . $new_version;
-                    } else {
-                        $short_text = 'Plugin ' . $plugin_name . ' aktualisiert';
-                    }
+	/**
+	 * @return array all log entries, oldest first
+	 */
+	private function get_entries() {
+		$entries = get_option( self::OPTION_ENTRIES, array() );
+		return is_array( $entries ) ? array_values( $entries ) : array();
+	}
 
-                    $status_label = $is_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>';
-                    $text = date("Y-m-d H:i:s") . " " . $status_label . "\n" . $short_text . "\n\n";
+	/**
+	 * @param array $entries
+	 */
+	private function save_entries( $entries ) {
+		if( count( $entries ) > self::MAX_ENTRIES ) {
+			$entries = array_slice( $entries, -self::MAX_ENTRIES );
+		}
+		update_option( self::OPTION_ENTRIES, array_values( $entries ), false );
+	}
 
-                    $this->write_log_file( $filename, $text );
-                    $this->write_log_file( $filename_short, (file_exists($filename_short) ? ', ' : '') . $short_text );
-                }
-            } elseif( $options['type'] == 'core' ) {
-                $wp_version = get_bloginfo( 'version' );
-                $short_text = "WordPress Basissoftware auf Version " . $wp_version;
-                $status_label = $is_success ? '<span style="color:green;">Erfolg</span>' : '<span style="color:red;">Fehler</span>';
-                $text = date("Y-m-d H:i:s") . " " . $status_label . "\n" . $short_text . "\n\n";
+	/**
+	 * @param array $new_entries
+	 */
+	private function add_entries( $new_entries ) {
+		if( !$new_entries ) {
+			return;
+		}
+		$this->save_entries( array_merge( $this->get_entries(), $new_entries ) );
+	}
 
-                $this->write_log_file( $filename, $text );
-                $this->write_log_file( $filename_short, (file_exists($filename_short) ? ', ' : '') . $short_text );
-            }
-        } else {
-            $filename_raw = $this->_gw_wp_update_log_dir.date('Y-m-d').'_gw_wp_update_log_raw_other.txt';
-            // put raw contents
-            $this->write_log_file(
-                $filename_raw
-                ,date("Y-m-d H:i:s")."\n<strong>upgrader_object</strong>\n".print_r($upgrader_object,true)."\n\n\n<strong>options</strong>\n".print_r($options,true)."\n\n\n"
-            );
-        }
-    }
+	/**
+	 * @return array e-mail settings with the keys recipient, salutation and sender
+	 */
+	private function get_settings() {
+		$settings = get_option( self::OPTION_SETTINGS, array() );
+		if( !is_array( $settings ) ) {
+			$settings = array();
+		}
+		return array(
+			'recipient'  => isset( $settings['recipient'] ) ? (string) $settings['recipient'] : '',
+			'salutation' => isset( $settings['salutation'] ) && $settings['salutation'] !== '' ? (string) $settings['salutation'] : 'Guten Tag,',
+			'sender'     => isset( $settings['sender'] ) ? (string) $settings['sender'] : '',
+		);
+	}
 
-    /**
-     * displays the backend page of options logs
-     */
-    public function gw_wp_display_update_log_page() {
-        if( !current_user_can( 'manage_options' ) ) {
-            wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
-        }
+	/* ---------------------------------------------------------------------
+	 * E-mail
+	 * ------------------------------------------------------------------- */
 
-        $show_raw = isset( $_GET['raw'] ) && sanitize_text_field( wp_unslash( $_GET['raw'] ) ) === '1';
+	/**
+	 * Collects all successful updates that have not been reported yet. Several
+	 * updates of the same plugin/theme are merged into one step
+	 * (oldest "old" version to newest "new" version).
+	 *
+	 * @return array list of arrays with the keys type, name, old and new
+	 */
+	private function get_unreported_updates() {
+		$merged = array();
+		foreach( $this->get_entries() as $entry ) {
+			if( empty( $entry['success'] ) || !empty( $entry['reported'] ) ) {
+				continue;
+			}
+			$key = $entry['type'] . ':' . $entry['slug'];
+			if( !isset( $merged[ $key ] ) ) {
+				$merged[ $key ] = array(
+					'type' => $entry['type'],
+					'name' => $entry['name'],
+					'old'  => $entry['old'],
+					'new'  => $entry['new'],
+				);
+			} else {
+				$merged[ $key ]['name'] = $entry['name'];
+				$merged[ $key ]['new'] = $entry['new'];
+			}
+		}
+		return array_values( $merged );
+	}
 
-        echo '<div class="wrap">';
-        // header of page
-        echo '<h1>'.esc_html__('Update logs', $this->_plugin_text_domain).'</h1>';
-        echo '<p>'.esc_html__('Add GET param raw=1 to URL so you can see raw log files ', $this->_plugin_text_domain).'</p><hr>';
-        echo '<p>';
-        $log_files = scandir($this->_gw_wp_update_log_dir, SCANDIR_SORT_DESCENDING);
-        if($log_files) {
-            foreach($log_files as $log_file) {
-                $file_to_display = $this->_gw_wp_update_log_dir.$log_file;
-                if(
-                	is_file($file_to_display)
-					&& (strpos($log_file, '_raw') === false || $show_raw)
-					&& (strpos($log_file, '.') !== 0)
-				) {
-                    echo '<h2>'.esc_html($log_file).'</h2>';
-                    if(stristr($log_file, 'short') !== false) {
-						echo '<textarea style="width: 100%;height: 200px;" readonly="readonly">';
-						echo esc_textarea(file_get_contents($file_to_display));
-						echo '</textarea>';
+	/**
+	 * The e-mail goes to German speaking customers, so its texts are German on purpose
+	 * (independent of the language of the website).
+	 *
+	 * @param array $update array with the keys type, name, old and new
+	 * @return string e.g. "Plugin Elementor von Version 4.2.3 auf Version 4.4.2"
+	 */
+	private function get_update_text( $update ) {
+		if( $update['type'] === 'core' ) {
+			$label = 'WordPress Basissoftware';
+		} elseif( $update['type'] === 'theme' ) {
+			$label = 'Theme ' . $update['name'];
+		} else {
+			$label = 'Plugin ' . $update['name'];
+		}
+		if( $update['old'] !== '' ) {
+			return $label . ' von Version ' . $update['old'] . ' auf Version ' . $update['new'];
+		}
+		return $label . ' auf Version ' . $update['new'];
+	}
+
+	/**
+	 * @return string subject of the update e-mail
+	 */
+	private function get_mail_subject() {
+		$months = array( 1 => 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember' );
+		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$host = preg_replace( '/^www\./i', '', $host );
+		return 'Update Check für Homepage ' . $host . ' ' . $months[ (int) wp_date( 'n' ) ] . ' ' . wp_date( 'Y' );
+	}
+
+	/**
+	 * @param array $updates see get_unreported_updates()
+	 * @param array $settings see get_settings()
+	 * @return string plain text body of the update e-mail
+	 */
+	private function get_mail_body( $updates, $settings ) {
+		$texts = array();
+		foreach( $updates as $update ) {
+			$texts[] = $this->get_update_text( $update );
+		}
+
+		$sender = $settings['sender'];
+		if( $sender === '' ) {
+			$user = wp_get_current_user();
+			$sender = $user && !empty( $user->display_name ) ? $user->display_name : '';
+		}
+
+		return $settings['salutation'] . "\n\n"
+			. "Ihre Website ist wieder auf dem aktuellen Stand.\n\n"
+			. "Folgende Schritte sind erfolgt:\n"
+			. "- erstellen einer vollständigen Sicherheitskopie Ihrer Website\n"
+			. "- Updates durchführen (" . implode( ', ', $texts ) . ")\n"
+			. "- Funktionstest\n\n\n"
+			. "Viele Grüße\n\n"
+			. $sender;
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Legacy log files (versions up to 0.4)
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Lists the log files written by versions up to 0.4. Only regular files that
+	 * lie directly in the plugin's own log directory and whose name matches
+	 * LEGACY_FILE_PATTERN are returned - nothing else can ever get deleted.
+	 *
+	 * @return array absolute paths
+	 */
+	private function get_legacy_log_files() {
+		$files = array();
+		if( !is_dir( $this->_legacy_log_dir ) || is_link( rtrim( $this->_legacy_log_dir, '/' ) ) ) {
+			return $files;
+		}
+		$names = scandir( $this->_legacy_log_dir );
+		if( !$names ) {
+			return $files;
+		}
+		foreach( $names as $name ) {
+			$path = $this->_legacy_log_dir . $name;
+			if( preg_match( self::LEGACY_FILE_PATTERN, $name ) && is_file( $path ) && !is_link( $path ) ) {
+				$files[] = $path;
+			}
+		}
+		return $files;
+	}
+
+	/**
+	 * Deletes the legacy log files. The directory itself (and the index.php/.htaccess
+	 * this plugin created in it) is only removed if nothing else is left in it and the
+	 * two helper files still have exactly the content this plugin wrote.
+	 *
+	 * @return int number of deleted log files
+	 */
+	private function delete_legacy_log_files() {
+		$deleted = 0;
+		foreach( $this->get_legacy_log_files() as $path ) {
+			if( @unlink( $path ) ) {
+				$deleted++;
+			}
+		}
+
+		if( !is_dir( $this->_legacy_log_dir ) || is_link( rtrim( $this->_legacy_log_dir, '/' ) ) ) {
+			return $deleted;
+		}
+		$helpers = array(
+			'index.php' => self::LEGACY_INDEX_CONTENT,
+			'.htaccess' => self::LEGACY_HTACCESS_CONTENT,
+		);
+		$remaining = array_diff( (array) scandir( $this->_legacy_log_dir ), array( '.', '..' ) );
+		foreach( $remaining as $name ) {
+			$path = $this->_legacy_log_dir . $name;
+			if( !isset( $helpers[ $name ] ) || !is_file( $path ) || is_link( $path ) || file_get_contents( $path ) !== $helpers[ $name ] ) {
+				// something else lives here: leave the directory alone
+				return $deleted;
+			}
+		}
+		foreach( $remaining as $name ) {
+			@unlink( $this->_legacy_log_dir . $name );
+		}
+		@rmdir( $this->_legacy_log_dir );
+
+		return $deleted;
+	}
+
+	/* ---------------------------------------------------------------------
+	 * Backend
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * handles the forms of the backend page
+	 */
+	public function handle_admin_action() {
+		if( !current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
+		}
+		check_admin_referer( self::ACTION );
+
+		$do = isset( $_POST['gw_do'] ) ? sanitize_key( wp_unslash( $_POST['gw_do'] ) ) : '';
+		$args = array( 'page' => self::PAGE_SLUG );
+
+		if( $do === 'save_settings' ) {
+			update_option( self::OPTION_SETTINGS, array(
+				'recipient'  => isset( $_POST['gw_recipient'] ) ? sanitize_email( wp_unslash( $_POST['gw_recipient'] ) ) : '',
+				'salutation' => isset( $_POST['gw_salutation'] ) ? sanitize_text_field( wp_unslash( $_POST['gw_salutation'] ) ) : '',
+				'sender'     => isset( $_POST['gw_sender'] ) ? sanitize_text_field( wp_unslash( $_POST['gw_sender'] ) ) : '',
+			), false );
+			$args['gw_msg'] = 'saved';
+		} elseif( $do === 'mark_reported' ) {
+			$entries = $this->get_entries();
+			foreach( $entries as $i => $entry ) {
+				if( !empty( $entry['success'] ) ) {
+					$entries[ $i ]['reported'] = true;
+				}
+			}
+			$this->save_entries( $entries );
+			$args['gw_msg'] = 'reported';
+		} elseif( $do === 'delete_entries' ) {
+			delete_option( self::OPTION_ENTRIES );
+			$args['gw_msg'] = 'entries_deleted';
+		} elseif( $do === 'delete_legacy_files' ) {
+			$args['gw_n'] = $this->delete_legacy_log_files();
+			$args['gw_msg'] = 'files_deleted';
+		}
+
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'tools.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * prints the opening tag of a form of the backend page including nonce and action fields
+	 *
+	 * @param string $do the action handle_admin_action() should perform
+	 * @param string $confirm optional question the user has to confirm before the form is sent
+	 */
+	private function open_form( $do, $confirm = '' ) {
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin:0 8px 8px 0;"';
+		if( $confirm !== '' ) {
+			echo ' onsubmit="return window.confirm(' . esc_attr( wp_json_encode( $confirm ) ) . ');"';
+		}
+		echo '>';
+		echo '<input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '">';
+		echo '<input type="hidden" name="gw_do" value="' . esc_attr( $do ) . '">';
+		wp_nonce_field( self::ACTION );
+	}
+
+	/**
+	 * displays the backend page
+	 */
+	public function gw_wp_display_update_log_page() {
+		if( !current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
+		}
+
+		$td = $this->_plugin_text_domain;
+		$settings = $this->get_settings();
+		$entries = array_reverse( $this->get_entries() );
+		$updates = $this->get_unreported_updates();
+		$legacy_files = $this->get_legacy_log_files();
+
+		echo '<div class="wrap">';
+		echo '<h1>' . esc_html__( 'Update log', $td ) . '</h1>';
+
+		// notice after a form was sent
+		$msg = isset( $_GET['gw_msg'] ) ? sanitize_key( wp_unslash( $_GET['gw_msg'] ) ) : '';
+		$messages = array(
+			'saved'           => __( 'Settings saved.', $td ),
+			'reported'        => __( 'Updates marked as reported.', $td ),
+			'entries_deleted' => __( 'All entries deleted.', $td ),
+			/* translators: %d: number of deleted files */
+			'files_deleted'   => sprintf( __( 'Old log files deleted: %d', $td ), isset( $_GET['gw_n'] ) ? absint( $_GET['gw_n'] ) : 0 ),
+		);
+		if( isset( $messages[ $msg ] ) ) {
+			echo '<div class="notice notice-success"><p>' . esc_html( $messages[ $msg ] ) . '</p></div>';
+		}
+
+		// --- e-mail ---
+		echo '<h2>' . esc_html__( 'Prepare e-mail', $td ) . '</h2>';
+		if( !$updates ) {
+			echo '<p>' . esc_html__( 'No new updates since the last e-mail.', $td ) . '</p>';
+		} else {
+			echo '<p><label for="gw-mail-to">' . esc_html__( 'Recipient', $td ) . '</label><br>';
+			echo '<input type="email" id="gw-mail-to" class="regular-text" value="' . esc_attr( $settings['recipient'] ) . '"></p>';
+			echo '<p><label for="gw-mail-subject">' . esc_html__( 'Subject', $td ) . '</label><br>';
+			echo '<input type="text" id="gw-mail-subject" class="large-text" value="' . esc_attr( $this->get_mail_subject() ) . '"></p>';
+			echo '<p><label for="gw-mail-body">' . esc_html__( 'Text', $td ) . '</label><br>';
+			echo '<textarea id="gw-mail-body" class="large-text" rows="16">' . esc_textarea( $this->get_mail_body( $updates, $settings ) ) . '</textarea></p>';
+			echo '<p>';
+			echo '<button type="button" class="button button-primary" id="gw-mail-open">' . esc_html__( 'Open in mail program', $td ) . '</button> ';
+			echo '<button type="button" class="button" id="gw-mail-copy">' . esc_html__( 'Copy text', $td ) . '</button> ';
+			echo '<span id="gw-mail-hint" style="margin-left:8px;"></span>';
+			echo '</p>';
+			$this->open_form( 'mark_reported' );
+			echo '<button type="submit" class="button">' . esc_html__( 'Mark as reported', $td ) . '</button>';
+			echo '</form>';
+			echo '<p class="description">' . esc_html__( 'Once marked as reported, these updates no longer appear in the next e-mail.', $td ) . '</p>';
+			?>
+			<script>
+			( function() {
+				var to = document.getElementById( 'gw-mail-to' ),
+					subject = document.getElementById( 'gw-mail-subject' ),
+					body = document.getElementById( 'gw-mail-body' ),
+					hint = document.getElementById( 'gw-mail-hint' ),
+					texts = <?php echo wp_json_encode( array(
+						'copied' => __( 'Text copied.', $td ),
+						'long'   => __( 'Long text: if the mail program cuts it off, use "Copy text".', $td ),
+					) ); ?>;
+
+				document.getElementById( 'gw-mail-open' ).addEventListener( 'click', function() {
+					var url = 'mailto:' + to.value.trim().replace( /[?&\s]/g, '' )
+						+ '?subject=' + encodeURIComponent( subject.value )
+						+ '&body=' + encodeURIComponent( body.value.replace( /\r?\n/g, '\r\n' ) );
+					hint.textContent = url.length > 1900 ? texts.long : '';
+					window.location.href = url;
+				} );
+
+				document.getElementById( 'gw-mail-copy' ).addEventListener( 'click', function() {
+					var done = function() { hint.textContent = texts.copied; };
+					if( navigator.clipboard && navigator.clipboard.writeText ) {
+						navigator.clipboard.writeText( body.value ).then( done, function() {
+							body.select(); document.execCommand( 'copy' ); done();
+						} );
 					} else {
-						echo '<pre>';
-						echo esc_html(file_get_contents($file_to_display));
-						echo '</pre>';
+						body.select(); document.execCommand( 'copy' ); done();
 					}
-                    echo '<hr>';
-                }
-            }
-        }
-        echo '</p>';
-    }
+				} );
+			} )();
+			</script>
+			<?php
+		}
 
-    /**
-     * add backend stylesheet
-     */
-    public function enqueue_backend_css()
-    {
-		$backend_stylsheet_string = "";
-        if(file_exists(GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH . 'src/css/backend_style.css')) {
-            $backend_stylsheet_string .= @file_get_contents(GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH . 'src/css/backend_style.css');
-            if($backend_stylsheet_string) {
-                echo '<style>' . $backend_stylsheet_string . '</style>';
-            }
-        }
-    }
+		// --- settings ---
+		echo '<h2>' . esc_html__( 'E-mail settings', $td ) . '</h2>';
+		$this->open_form( 'save_settings' );
+		echo '<p><label for="gw-recipient">' . esc_html__( 'Recipient', $td ) . '</label><br>';
+		echo '<input type="email" id="gw-recipient" name="gw_recipient" class="regular-text" value="' . esc_attr( $settings['recipient'] ) . '"></p>';
+		echo '<p><label for="gw-salutation">' . esc_html__( 'Salutation', $td ) . '</label><br>';
+		echo '<input type="text" id="gw-salutation" name="gw_salutation" class="regular-text" value="' . esc_attr( $settings['salutation'] ) . '"></p>';
+		echo '<p><label for="gw-sender">' . esc_html__( 'Name below the greeting', $td ) . '</label><br>';
+		echo '<input type="text" id="gw-sender" name="gw_sender" class="regular-text" value="' . esc_attr( $settings['sender'] ) . '"></p>';
+		echo '<button type="submit" class="button">' . esc_html__( 'Save settings', $td ) . '</button>';
+		echo '</form>';
+
+		// --- list of updates ---
+		echo '<h2>' . esc_html__( 'Updates', $td ) . '</h2>';
+		if( !$entries ) {
+			echo '<p>' . esc_html__( 'No updates logged yet.', $td ) . '</p>';
+		} else {
+			$type_labels = array(
+				'plugin' => __( 'Plugin', $td ),
+				'theme'  => __( 'Theme', $td ),
+				'core'   => __( 'WordPress', $td ),
+			);
+			echo '<table class="widefat striped"><thead><tr>';
+			foreach( array( __( 'Date', $td ), __( 'Type', $td ), __( 'Name', $td ), __( 'Old version', $td ), __( 'New version', $td ), __( 'Status', $td ) ) as $heading ) {
+				echo '<th>' . esc_html( $heading ) . '</th>';
+			}
+			echo '</tr></thead><tbody>';
+			foreach( $entries as $entry ) {
+				if( empty( $entry['success'] ) ) {
+					$status = '<span style="color:#b32d2e;font-weight:600;">' . esc_html__( 'Failed', $td ) . '</span>';
+				} elseif( !empty( $entry['reported'] ) ) {
+					$status = esc_html__( 'Reported', $td );
+				} else {
+					$status = '<span style="color:#007017;font-weight:600;">' . esc_html__( 'New', $td ) . '</span>';
+				}
+				echo '<tr>';
+				echo '<td>' . esc_html( wp_date( 'Y-m-d H:i', (int) $entry['time'] ) ) . '</td>';
+				echo '<td>' . esc_html( isset( $type_labels[ $entry['type'] ] ) ? $type_labels[ $entry['type'] ] : $entry['type'] ) . '</td>';
+				echo '<td>' . esc_html( $entry['name'] ) . '</td>';
+				echo '<td>' . esc_html( $entry['old'] ) . '</td>';
+				echo '<td>' . esc_html( $entry['new'] ) . '</td>';
+				echo '<td>' . $status . '</td>';
+				echo '</tr>';
+			}
+			echo '</tbody></table>';
+		}
+
+		// --- clean up ---
+		echo '<h2>' . esc_html__( 'Clean up', $td ) . '</h2>';
+		$this->open_form( 'delete_entries', __( 'Really delete all entries?', $td ) );
+		echo '<button type="submit" class="button"' . ( $entries ? '' : ' disabled' ) . '>' . esc_html__( 'Delete all entries', $td ) . '</button>';
+		echo '</form>';
+		if( $legacy_files ) {
+			$this->open_form( 'delete_legacy_files', __( 'Really delete the old log files? This cannot be undone.', $td ) );
+			/* translators: %d: number of files */
+			echo '<button type="submit" class="button">' . esc_html( sprintf( __( 'Delete old log files (%d)', $td ), count( $legacy_files ) ) ) . '</button>';
+			echo '</form>';
+			echo '<p class="description">' . esc_html( sprintf(
+				/* translators: %s: directory */
+				__( 'Earlier versions of this plugin stored log files in %s. Only these log files get deleted, nothing else.', $td ),
+				$this->_legacy_log_dir
+			) ) . '</p>';
+		}
+
+		echo '</div>';
+	}
 }
 
 new gw_wp_update_log();

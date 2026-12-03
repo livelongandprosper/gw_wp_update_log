@@ -5,6 +5,38 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.5]
+
+### Hinzugefügt
+- Liste aller Updates (Plugins, Themes, WordPress-Core) mit alter und neuer Versionsnummer
+  unter *Werkzeuge → Update-Log*.
+- „E-Mail vorbereiten“: fertiger Betreff und Text für die Update-E-Mail an den Kunden, per
+  Knopf im Mailprogramm zu öffnen (`mailto:`) oder zu kopieren. Enthalten sind alle
+  erfolgreichen Updates, die noch nicht als berichtet markiert wurden; mehrere Updates
+  desselben Plugins werden zu einem Schritt zusammengefasst.
+- Einstellungen je Website: Empfänger, Anrede, Name unter der Grußformel.
+- Aufräumen: alle Einträge löschen; alte Log-Dateien aus Versionen bis 0.4 löschen
+  (ausschließlich Dateien nach dem Muster `JJJJ-MM-TT_gw_wp_update_log*.txt` im eigenen
+  Log-Ordner).
+- Theme-Updates und einzelne (zum Beispiel automatische) Updates werden protokolliert.
+- `uninstall.php` entfernt die Daten des Plugins beim Löschen.
+- Einfacher Test ohne WordPress-Installation: `php tests/run.php`.
+
+### Geändert
+- Einträge liegen in der Datenbank (Option `gw_wp_update_log_entries`, höchstens 1000)
+  statt in Textdateien unter `wp-content/gw_wp_update_logs/`. Es werden keine Dateien mehr
+  geschrieben, auch keine Raw-Dumps.
+- Zeitangaben in der Zeitzone der Website statt in UTC.
+
+### Behoben
+- Alte Versionsnummer stimmte bei Sammel-Updates nicht (es wurde die des zuletzt
+  aktualisierten Plugins verwendet); sie wird jetzt vor dem Update je Plugin gemerkt.
+- Erfolg/Fehler wird je Plugin bestimmt (Versionsnummer hat sich geändert oder nicht).
+- Bei Core-Updates wurde die alte statt der neuen Version protokolliert.
+
+### Entfernt
+- Raw-Log, Kurz-Log und die Anzeige der Log-Dateien; leere Stylesheets unter `src/css/`.
+
 ## [0.4]
 
 ### Hinzugefügt

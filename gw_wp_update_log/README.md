@@ -1,11 +1,11 @@
-# Update URLs #
+# Update log #
 **Contributor:** Gregor Wendland (GW)
 
 **Tags:** update log
 
-Requires at least: 3.0.1
+Requires at least: 5.5
 
-Tested up to: 4.9.4
+Requires PHP: 7.0
 
 Stable tag: trunk
 
@@ -16,18 +16,24 @@ License URI: http://www.gnu.org/licenses/gpl-3.0.html
 ## Installation ##
 Install Update log like you would install any other WordPress plugin.
 
-#### Dashboard Method: ####
-* Login to your WordPress admin
-* Go to Plugins -> Add New
-* Type "Update log" in the search bar and select this plugin
-* Click "Install", and then "Activate Plugin"
-
 #### Upload Method: ####
 * Upload the folder `gw_wp_update_log` to the `/wp-content/plugins/` directory.
 * Activate the plugin through the 'Plugins' menu in WordPress.
 
 
+## Usage ##
+Tools -> Update log shows every plugin, theme and WordPress core update with its old and
+new version. "Prepare e-mail" builds the (German) update e-mail for the customer from all
+updates that have not been reported yet.
+
 ## Changelog ##
+### 0.5 ###
+* list of updates with old and new version, stored in the database instead of log files
+* prepares the update e-mail (opens in the mail program or copies the text)
+* logs theme updates and single/automatic updates
+* buttons to delete all entries and the log files of earlier versions
+* see CHANGELOG.md for details
+
 ### 0.4 ###
 * Security & robustness improvements
     * escape log output in backend (XSS protection)
