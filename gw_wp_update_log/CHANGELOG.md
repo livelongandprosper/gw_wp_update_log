@@ -5,6 +5,30 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.5.1]
+
+### Behoben
+- „Als berichtet markieren“ markiert nur noch die Einträge, aus denen die angezeigte E-Mail
+  gebaut wurde. Updates, die zwischen Seitenaufruf und Klick eintreffen, bleiben offen.
+- Einzelne (zum Beispiel automatische) Updates, die schon beim Herunterladen oder Entpacken
+  scheitern, werden als fehlgeschlagen protokolliert.
+- Ein Plugin, das aktualisiert und wieder auf die alte Version zurückgesetzt wurde, erscheint
+  nicht mehr als „von Version 1.0 auf Version 1.0“ in der E-Mail.
+- Unerwartete Formulardaten (Array statt Text) führen nicht mehr zu einem PHP-Fehler.
+- Beschädigte oder unvollständige gespeicherte Einträge erzeugen keine PHP-Warnungen mehr.
+- „Text kopieren“ meldet, wenn das Kopieren nicht funktioniert hat.
+- Keine PHP-Warnung mehr, wenn der alte Log-Ordner nicht lesbar ist.
+
+### Geändert
+- Einträge werden unmittelbar vor dem Schreiben frisch gelesen, damit bei zwei gleichzeitigen
+  Schreibzugriffen möglichst nichts verloren geht (verkleinert das Zeitfenster, schließt es
+  nicht vollständig).
+- `build.sh` führt `tests/run.php` aus und bricht bei Fehlern ab.
+- Tests erweitert (Formulare, E-Mail-Text, Grenzfälle); Testdaten neutralisiert.
+
+### Entfernt
+- Unbenutzte Konstanten `GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH` und `GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI`.
+
 ## [0.5]
 
 ### Hinzugefügt

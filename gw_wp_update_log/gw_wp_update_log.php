@@ -4,7 +4,7 @@
 Plugin Name: Update log
 Plugin URI:
 Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
-Version: 0.5
+Version: 0.5.1
 Requires at least: 5.5
 Requires PHP: 7.0
 Author: Gregor Wendland
@@ -33,10 +33,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 if ( !defined( 'WPINC' ) ) {
 	exit;
 }
-
-// CONSTANTS
-define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_PATH', plugin_dir_path( __FILE__ ) );
-define( 'GW_WP_UPDATE_LOG_PLUGIN_ROOT_URI', plugins_url( '/', __FILE__ ) );
 
 class gw_wp_update_log {
 
@@ -104,6 +100,8 @@ class gw_wp_update_log {
 		add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_process_complete' ), 10, 2 );
 		// priority 1: WordPress itself redirects (and exits) on this hook after a manual core update
 		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ), 1, 1 );
+		// single updates that fail while downloading/unpacking never reach upgrader_process_complete
+		add_action( 'shutdown', array( $this, 'on_shutdown' ) );
 	}
 
 	/**
@@ -265,25 +263,49 @@ class gw_wp_update_log {
 			if( !isset( $this->_pending[ $key ] ) ) {
 				continue;
 			}
-			$old = $this->_pending[ $key ];
+			$entries[] = $this->build_entry( $type, $item, $this->_pending[ $key ] );
 			unset( $this->_pending[ $key ] );
-
-			$current = $type === 'plugin' ? $this->read_plugin_info( $item ) : $this->read_theme_info( $item );
-
-			$name = $current['name'] !== '' ? $current['name'] : ( $old['name'] !== '' ? $old['name'] : $item );
-			$entries[] = array(
-				'time'     => time(),
-				'type'     => $type,
-				'slug'     => $item,
-				'name'     => $name,
-				'old'      => $old['version'],
-				'new'      => $current['version'],
-				// an update only counts as successful if the installed version actually changed
-				'success'  => $current['version'] !== '' && $current['version'] !== $old['version'],
-				'reported' => false,
-			);
 		}
 		$this->add_entries( $entries );
+	}
+
+	/**
+	 * Logs every update that was started but never reached upgrader_process_complete.
+	 * WordPress skips that hook when a single (e.g. automatic) update fails while
+	 * downloading or unpacking the package.
+	 */
+	public function on_shutdown() {
+		$entries = array();
+		foreach( $this->_pending as $key => $old ) {
+			$parts = explode( ':', $key, 2 );
+			$entries[] = $this->build_entry( $parts[0], $parts[1], $old );
+		}
+		$this->_pending = array();
+		$this->add_entries( $entries );
+	}
+
+	/**
+	 * compares the installed version with the one remembered before the update
+	 *
+	 * @param string $type plugin or theme
+	 * @param string $item plugin file or theme slug
+	 * @param array $old name and version before the update
+	 * @return array log entry
+	 */
+	private function build_entry( $type, $item, $old ) {
+		$current = $type === 'plugin' ? $this->read_plugin_info( $item ) : $this->read_theme_info( $item );
+		$name = $current['name'] !== '' ? $current['name'] : ( $old['name'] !== '' ? $old['name'] : $item );
+		return array(
+			'time'     => time(),
+			'type'     => $type,
+			'slug'     => $item,
+			'name'     => $name,
+			'old'      => $old['version'],
+			'new'      => $current['version'],
+			// an update only counts as successful if the installed version actually changed
+			'success'  => $current['version'] !== '' && $current['version'] !== $old['version'],
+			'reported' => false,
+		);
 	}
 
 	/**
@@ -318,8 +340,48 @@ class gw_wp_update_log {
 	 * @return array all log entries, oldest first
 	 */
 	private function get_entries() {
-		$entries = get_option( self::OPTION_ENTRIES, array() );
-		return is_array( $entries ) ? array_values( $entries ) : array();
+		$stored = get_option( self::OPTION_ENTRIES, array() );
+		$entries = array();
+		if( !is_array( $stored ) ) {
+			return $entries;
+		}
+		// never trust the shape of stored data: drop what is no entry, fill what is missing
+		foreach( $stored as $entry ) {
+			if( !is_array( $entry ) ) {
+				continue;
+			}
+			$entries[] = array(
+				'time'     => isset( $entry['time'] ) ? (int) $entry['time'] : 0,
+				'type'     => isset( $entry['type'] ) && is_string( $entry['type'] ) ? $entry['type'] : '',
+				'slug'     => isset( $entry['slug'] ) && is_string( $entry['slug'] ) ? $entry['slug'] : '',
+				'name'     => isset( $entry['name'] ) && is_string( $entry['name'] ) ? $entry['name'] : '',
+				'old'      => isset( $entry['old'] ) && is_string( $entry['old'] ) ? $entry['old'] : '',
+				'new'      => isset( $entry['new'] ) && is_string( $entry['new'] ) ? $entry['new'] : '',
+				'success'  => !empty( $entry['success'] ),
+				'reported' => !empty( $entry['reported'] ),
+			);
+		}
+		return $entries;
+	}
+
+	/**
+	 * Reads the entries right before they get changed. Dropping the cached copy first
+	 * keeps the gap between reading and writing as small as possible, in case two
+	 * requests (e.g. an automatic and a manual update) write at the same time.
+	 *
+	 * @return array all log entries, oldest first
+	 */
+	private function get_entries_for_update() {
+		wp_cache_delete( self::OPTION_ENTRIES, 'options' );
+		return $this->get_entries();
+	}
+
+	/**
+	 * @param array $entry
+	 * @return string identifies an entry, used to mark exactly the entries an e-mail was built from
+	 */
+	private function get_entry_key( $entry ) {
+		return md5( $entry['time'] . '|' . $entry['type'] . '|' . $entry['slug'] . '|' . $entry['old'] . '|' . $entry['new'] );
 	}
 
 	/**
@@ -339,7 +401,7 @@ class gw_wp_update_log {
 		if( !$new_entries ) {
 			return;
 		}
-		$this->save_entries( array_merge( $this->get_entries(), $new_entries ) );
+		$this->save_entries( array_merge( $this->get_entries_for_update(), $new_entries ) );
 	}
 
 	/**
@@ -370,10 +432,7 @@ class gw_wp_update_log {
 	 */
 	private function get_unreported_updates() {
 		$merged = array();
-		foreach( $this->get_entries() as $entry ) {
-			if( empty( $entry['success'] ) || !empty( $entry['reported'] ) ) {
-				continue;
-			}
+		foreach( $this->get_unreported_entries() as $entry ) {
 			$key = $entry['type'] . ':' . $entry['slug'];
 			if( !isset( $merged[ $key ] ) ) {
 				$merged[ $key ] = array(
@@ -387,7 +446,26 @@ class gw_wp_update_log {
 				$merged[ $key ]['new'] = $entry['new'];
 			}
 		}
+		// updated and rolled back again: nothing changed, nothing to tell the customer
+		foreach( $merged as $key => $update ) {
+			if( $update['old'] === $update['new'] ) {
+				unset( $merged[ $key ] );
+			}
+		}
 		return array_values( $merged );
+	}
+
+	/**
+	 * @return array all successful entries that have not been reported yet, oldest first
+	 */
+	private function get_unreported_entries() {
+		$entries = array();
+		foreach( $this->get_entries() as $entry ) {
+			if( $entry['success'] && !$entry['reported'] ) {
+				$entries[] = $entry;
+			}
+		}
+		return $entries;
 	}
 
 	/**
@@ -464,7 +542,7 @@ class gw_wp_update_log {
 		if( !is_dir( $this->_legacy_log_dir ) || is_link( rtrim( $this->_legacy_log_dir, '/' ) ) ) {
 			return $files;
 		}
-		$names = scandir( $this->_legacy_log_dir );
+		$names = is_readable( $this->_legacy_log_dir ) ? @scandir( $this->_legacy_log_dir ) : false;
 		if( !$names ) {
 			return $files;
 		}
@@ -499,7 +577,11 @@ class gw_wp_update_log {
 			'index.php' => self::LEGACY_INDEX_CONTENT,
 			'.htaccess' => self::LEGACY_HTACCESS_CONTENT,
 		);
-		$remaining = array_diff( (array) scandir( $this->_legacy_log_dir ), array( '.', '..' ) );
+		$names = is_readable( $this->_legacy_log_dir ) ? @scandir( $this->_legacy_log_dir ) : false;
+		if( !$names ) {
+			return $deleted;
+		}
+		$remaining = array_diff( $names, array( '.', '..' ) );
 		foreach( $remaining as $name ) {
 			$path = $this->_legacy_log_dir . $name;
 			if( !isset( $helpers[ $name ] ) || !is_file( $path ) || is_link( $path ) || file_get_contents( $path ) !== $helpers[ $name ] ) {
@@ -528,20 +610,22 @@ class gw_wp_update_log {
 		}
 		check_admin_referer( self::ACTION );
 
-		$do = isset( $_POST['gw_do'] ) ? sanitize_key( wp_unslash( $_POST['gw_do'] ) ) : '';
+		$do = sanitize_key( $this->get_post_string( 'gw_do' ) );
 		$args = array( 'page' => self::PAGE_SLUG );
 
 		if( $do === 'save_settings' ) {
 			update_option( self::OPTION_SETTINGS, array(
-				'recipient'  => isset( $_POST['gw_recipient'] ) ? sanitize_email( wp_unslash( $_POST['gw_recipient'] ) ) : '',
-				'salutation' => isset( $_POST['gw_salutation'] ) ? sanitize_text_field( wp_unslash( $_POST['gw_salutation'] ) ) : '',
-				'sender'     => isset( $_POST['gw_sender'] ) ? sanitize_text_field( wp_unslash( $_POST['gw_sender'] ) ) : '',
+				'recipient'  => sanitize_email( $this->get_post_string( 'gw_recipient' ) ),
+				'salutation' => sanitize_text_field( $this->get_post_string( 'gw_salutation' ) ),
+				'sender'     => sanitize_text_field( $this->get_post_string( 'gw_sender' ) ),
 			), false );
 			$args['gw_msg'] = 'saved';
 		} elseif( $do === 'mark_reported' ) {
-			$entries = $this->get_entries();
+			// only the entries the e-mail on the page was built from, not what arrived since
+			$keys = array_flip( array_filter( explode( ',', $this->get_post_string( 'gw_entries' ) ) ) );
+			$entries = $this->get_entries_for_update();
 			foreach( $entries as $i => $entry ) {
-				if( !empty( $entry['success'] ) ) {
+				if( $entry['success'] && isset( $keys[ $this->get_entry_key( $entry ) ] ) ) {
 					$entries[ $i ]['reported'] = true;
 				}
 			}
@@ -557,6 +641,14 @@ class gw_wp_update_log {
 
 		wp_safe_redirect( add_query_arg( $args, admin_url( 'tools.php' ) ) );
 		exit;
+	}
+
+	/**
+	 * @param string $name name of a form field
+	 * @return string its unslashed value, or an empty string if it is missing or not a string
+	 */
+	private function get_post_string( $name ) {
+		return isset( $_POST[ $name ] ) && is_string( $_POST[ $name ] ) ? wp_unslash( $_POST[ $name ] ) : '';
 	}
 
 	/**
@@ -594,7 +686,7 @@ class gw_wp_update_log {
 		echo '<h1>' . esc_html__( 'Update log', $td ) . '</h1>';
 
 		// notice after a form was sent
-		$msg = isset( $_GET['gw_msg'] ) ? sanitize_key( wp_unslash( $_GET['gw_msg'] ) ) : '';
+		$msg = isset( $_GET['gw_msg'] ) && is_string( $_GET['gw_msg'] ) ? sanitize_key( wp_unslash( $_GET['gw_msg'] ) ) : '';
 		$messages = array(
 			'saved'           => __( 'Settings saved.', $td ),
 			'reported'        => __( 'Updates marked as reported.', $td ),
@@ -623,6 +715,8 @@ class gw_wp_update_log {
 			echo '<span id="gw-mail-hint" style="margin-left:8px;"></span>';
 			echo '</p>';
 			$this->open_form( 'mark_reported' );
+			$entry_keys = array_map( array( $this, 'get_entry_key' ), $this->get_unreported_entries() );
+			echo '<input type="hidden" name="gw_entries" value="' . esc_attr( implode( ',', $entry_keys ) ) . '">';
 			echo '<button type="submit" class="button">' . esc_html__( 'Mark as reported', $td ) . '</button>';
 			echo '</form>';
 			echo '<p class="description">' . esc_html__( 'Once marked as reported, these updates no longer appear in the next e-mail.', $td ) . '</p>';
@@ -635,6 +729,7 @@ class gw_wp_update_log {
 					hint = document.getElementById( 'gw-mail-hint' ),
 					texts = <?php echo wp_json_encode( array(
 						'copied' => __( 'Text copied.', $td ),
+						'failed' => __( 'Copying did not work. Please select the text and copy it manually.', $td ),
 						'long'   => __( 'Long text: if the mail program cuts it off, use "Copy text".', $td ),
 					) ); ?>;
 
@@ -647,13 +742,17 @@ class gw_wp_update_log {
 				} );
 
 				document.getElementById( 'gw-mail-copy' ).addEventListener( 'click', function() {
-					var done = function() { hint.textContent = texts.copied; };
+					var done = function() { hint.textContent = texts.copied; },
+						fallback = function() {
+							var ok = false;
+							body.select();
+							try { ok = document.execCommand( 'copy' ); } catch ( e ) {}
+							hint.textContent = ok ? texts.copied : texts.failed;
+						};
 					if( navigator.clipboard && navigator.clipboard.writeText ) {
-						navigator.clipboard.writeText( body.value ).then( done, function() {
-							body.select(); document.execCommand( 'copy' ); done();
-						} );
+						navigator.clipboard.writeText( body.value ).then( done, fallback );
 					} else {
-						body.select(); document.execCommand( 'copy' ); done();
+						fallback();
 					}
 				} );
 			} )();
@@ -689,7 +788,7 @@ class gw_wp_update_log {
 			}
 			echo '</tr></thead><tbody>';
 			foreach( $entries as $entry ) {
-				if( empty( $entry['success'] ) ) {
+				if( !$entry['success'] ) {
 					$status = '<span style="color:#b32d2e;font-weight:600;">' . esc_html__( 'Failed', $td ) . '</span>';
 				} elseif( !empty( $entry['reported'] ) ) {
 					$status = esc_html__( 'Reported', $td );

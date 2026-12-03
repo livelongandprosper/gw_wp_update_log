@@ -39,11 +39,21 @@ Alles steckt in der Klasse `gw_wp_update_log` in `gw_wp_update_log.php`:
 - **Eintrag schreiben**: `on_upgrader_process_complete()` liest danach die installierte
   Version und schreibt je Plugin/Theme einen Eintrag. Erfolg heißt: die Version hat sich
   geändert. Sammel-Updates liefern `plugins`/`themes`, einzelne `plugin`/`theme`.
+- **Abgebrochene Einzel-Updates**: Scheitert ein einzelnes Update beim Herunterladen oder
+  Entpacken, ruft WordPress `upgrader_process_complete` nicht auf. `on_shutdown()` schreibt
+  deshalb alles, was dann noch in `$_pending` liegt, als Eintrag (in der Regel fehlgeschlagen).
 - **Core**: `on_core_updated()` hängt an `_core_updated_successfully` (Priorität 1, weil
   WordPress dort nach manuellen Updates weiterleitet und beendet).
 - **Speicher**: Option `gw_wp_update_log_entries` (nicht autoload, höchstens
   `MAX_ENTRIES`), Einstellungen in `gw_wp_update_log_settings`. Ein Eintrag hat die
   Schlüssel `time, type, slug, name, old, new, success, reported`.
+  `get_entries()` normalisiert gespeicherte Daten (der Form der Option wird nie vertraut).
+  Vor jedem Ändern wird über `get_entries_for_update()` frisch gelesen. Es gibt kein
+  Locking: zwei exakt gleichzeitige Schreibzugriffe können einen Eintrag kosten. Das ist
+  bewusst hingenommen, eine eigene Tabelle wäre für dieses Plugin zu viel.
+- **Als berichtet markieren**: Das Formular überträgt die Schlüssel (`get_entry_key()`) der
+  Einträge, aus denen die E-Mail gebaut wurde; nur diese werden markiert.
+- **Formulardaten** immer über `get_post_string()` lesen (prüft auf String).
 - **E-Mail**: `get_unreported_updates()`, `get_mail_subject()`, `get_mail_body()`. Die
   Texte der E-Mail sind absichtlich fest auf Deutsch und immer in der Sie-Form. Der Knopf
   baut per JavaScript einen `mailto:`-Link (nur reiner Text möglich).
@@ -70,14 +80,16 @@ Alles steckt in der Klasse `gw_wp_update_log` in `gw_wp_update_log.php`:
 
 - Plugins, die per ZIP-Upload überschrieben werden (Aktion `install`), erscheinen nicht.
 - Fehlgeschlagene Core-Updates erscheinen nicht.
+- Multisite: `uninstall.php` löscht nur die Optionen der aktuellen Website.
 - Der `mailto:`-Link kann bei sehr vielen Updates vom Mailprogramm gekürzt werden; dafür
   gibt es „Text kopieren“.
 
 ## Testen
 
-`php tests/run.php` prüft Erfassung, Zusammenfassen, E-Mail-Text und das Löschen der alten
-Log-Dateien mit gestubbten WordPress-Funktionen. Das ersetzt keinen Test in einer echten
-WordPress-Installation (Plugin aktivieren, Updates auslösen, Seite prüfen).
+`php tests/run.php` prüft Erfassung, E-Mail-Text, Speicherung, Formulare und das Löschen
+der alten Log-Dateien mit gestubbten WordPress-Funktionen; `build.sh` führt es aus. Das
+ersetzt keinen Test in einer echten WordPress-Installation (Plugin aktivieren, Updates
+auslösen, Seite prüfen). In Testdaten gehören keine echten Kundennamen oder -domains.
 
 ## Release-Prozess
 

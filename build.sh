@@ -171,6 +171,17 @@ if [[ "${SKIP_TESTS}" == false ]]; then
       echo -e "${RED}Error: PHPUnit test suite failed. Aborting build.${RESET}"
       exit 1
     fi
+  elif [[ -f "${ROOT_DIR}/tests/run.php" ]]; then
+    if command -v php >/dev/null 2>&1; then
+      if php "${ROOT_DIR}/tests/run.php" "${PLUGIN_FILE}"; then
+        echo -e "   ${GREEN}✓ tests/run.php passed successfully.${RESET}"
+      else
+        echo -e "${RED}Error: tests/run.php failed. Aborting build.${RESET}"
+        exit 1
+      fi
+    else
+      echo -e "   ${YELLOW}⚠ tests/run.php found but php is not in PATH, skipping.${RESET}"
+    fi
   elif [[ -d "${ROOT_DIR}/tests" || -d "${PLUGIN_DIR}/tests" ]]; then
     echo -e "   ${YELLOW}⚠ Tests directory found but no test runner configured, skipping.${RESET}"
   else
