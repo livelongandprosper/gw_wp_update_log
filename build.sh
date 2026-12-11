@@ -9,7 +9,7 @@
 #   ./build.sh [OPTIONS]
 #
 # Options:
-#   -c, --clean         Clean build/dist directories before building
+#   -c, --clean         Clean temporary build/ directory before building (preserves dist/)
 #   -s, --skip-tests    Skip automated test suite execution (if present)
 #   -n, --no-less       Skip LESS stylesheet recompilation
 #   -h, --help          Show this help message
@@ -73,7 +73,7 @@ while [[ $# -gt 0 ]]; do
       echo -e "${BOLD}Usage:${RESET} ./build.sh [options]"
       echo ""
       echo -e "${BOLD}Options:${RESET}"
-      echo "  -c, --clean        Remove old build/ and dist/ artifacts before packaging"
+      echo "  -c, --clean        Remove old build/ staging artifacts before packaging (preserves versioned ZIPs in dist/)"
       echo "  -s, --skip-tests   Skip test suite verification"
       echo "  -n, --no-less      Skip LESS stylesheet recompilation"
       echo "  -h, --help         Show this help information"
@@ -115,11 +115,11 @@ if [[ -n "${PLUGIN_GITHUB_REPO}" && "${PLUGIN_GITHUB_REPO}" != "${GITHUB_REPO}" 
   exit 1
 fi
 
-# 2. Clean build & dist directories if requested
+# 2. Clean temporary build directory if requested (preserve existing versioned archives in dist/)
 if [[ "${CLEAN_FIRST}" == true ]]; then
-  echo -e "\n🧹 Cleaning build directories..."
-  rm -rf "${BUILD_DIR}" "${DIST_DIR}"
-  echo -e "   ${GREEN}Cleaned build/ and dist/ directories.${RESET}"
+  echo -e "\n🧹 Cleaning temporary build directory..."
+  rm -rf "${BUILD_DIR}"
+  echo -e "   ${GREEN}Cleaned build/ directory (existing versioned archives in dist/ preserved).${RESET}"
 fi
 
 # 3. LESS Compilation
