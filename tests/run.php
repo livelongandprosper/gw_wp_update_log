@@ -48,7 +48,7 @@ function wp_get_current_user() { return (object) array( 'display_name' => $GLOBA
 function current_user_can() { return true; } function check_admin_referer() { return 1; }
 function __( $s ) { return $s; } function esc_html__( $s ) { return $s; }
 function esc_html( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); } function esc_attr( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); } function esc_textarea( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); }
-function esc_url( $s ) { return $s; } function admin_url( $s ) { return '/wp-admin/' . $s; } function wp_json_encode( $x ) { return json_encode( $x ); }
+function esc_url( $s ) { return $s; } function esc_url_raw( $s, $p = null ) { $s = trim( (string) $s ); if( is_array( $p ) ) { $scheme = parse_url( $s, PHP_URL_SCHEME ); return ( is_string( $scheme ) && in_array( strtolower( $scheme ), $p, true ) ) ? $s : ''; } return $s; } function admin_url( $s ) { return '/wp-admin/' . $s; } function wp_json_encode( $x, $o = 0 ) { return json_encode( $x, $o ); }
 function wp_nonce_field() { echo '<nonce>'; } function wp_unslash( $s ) { return $s; } function absint( $n ) { return abs( (int) $n ); }
 function sanitize_key( $s ) { return is_scalar( $s ) ? preg_replace( '/[^a-z0-9_\-]/', '', strtolower( $s ) ) : ''; }
 function sanitize_text_field( $s ) { return is_string( $s ) ? trim( strip_tags( $s ) ) : ''; }
@@ -230,6 +230,20 @@ $GLOBALS['remote_get_cb'] = function() {
 };
 $res3 = $o->check_for_plugin_update( (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() ) );
 ok( empty( $res3->response ) && !empty( $GLOBALS['transients'][ $tk ]['error'] ), 'updater: missing zip asset offers no update and caches error' );
+// release with non-HTTPS asset URL rejected
+$GLOBALS['transients'] = array();
+$GLOBALS['remote_get_cb'] = function() {
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => json_encode( array(
+			'tag_name' => 'v0.8.0',
+			'html_url' => 'http://example.org/release',
+			'assets'   => array( array( 'name' => 'gw_wp_update_log.zip', 'browser_download_url' => 'http://example.org/gw_wp_update_log.zip' ) ),
+		) ),
+	);
+};
+$res_http = $o->check_for_plugin_update( (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() ) );
+ok( empty( $res_http->response ) && !empty( $GLOBALS['transients'][ $tk ]['error'] ), 'updater: non-https asset url rejected' );
 // API error (WP_Error) and malformed transient
 $GLOBALS['transients'] = array();
 $GLOBALS['remote_get_cb'] = function() { return new WP_Error(); };

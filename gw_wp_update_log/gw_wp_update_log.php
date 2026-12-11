@@ -470,7 +470,7 @@ class gw_wp_update_log {
 		if( isset( $data['assets'] ) && is_array( $data['assets'] ) ) {
 			foreach( $data['assets'] as $asset ) {
 				if( is_array( $asset ) && isset( $asset['name'], $asset['browser_download_url'] ) && $asset['name'] === 'gw_wp_update_log.zip' ) {
-					$package = (string) $asset['browser_download_url'];
+					$package = esc_url_raw( (string) $asset['browser_download_url'], array( 'https' ) );
 					break;
 				}
 			}
@@ -483,7 +483,7 @@ class gw_wp_update_log {
 		$release = array(
 			'version'      => $version,
 			'package'      => $package,
-			'url'          => isset( $data['html_url'] ) ? (string) $data['html_url'] : '',
+			'url'          => isset( $data['html_url'] ) ? esc_url_raw( (string) $data['html_url'], array( 'https' ) ) : '',
 			'changelog'    => isset( $data['body'] ) ? (string) $data['body'] : '',
 			'published_at' => isset( $data['published_at'] ) ? (string) $data['published_at'] : '',
 		);
@@ -918,7 +918,7 @@ class gw_wp_update_log {
 						'copied' => __( 'Text copied.', $td ),
 						'failed' => __( 'Copying did not work. Please select the text and copy it manually.', $td ),
 						'long'   => __( 'Long text: if the mail program cuts it off, use "Copy text".', $td ),
-					) ); ?>;
+					), JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
 				document.getElementById( 'gw-mail-open' ).addEventListener( 'click', function() {
 					var url = 'mailto:' + to.value.trim().replace( /[?&\s]/g, '' )
@@ -971,7 +971,7 @@ class gw_wp_update_log {
 				defaults = <?php echo wp_json_encode( array(
 					'sie' => $this->get_default_salutation( 'sie' ),
 					'du'  => $this->get_default_salutation( 'du' ),
-				) ); ?>;
+				), JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 			if( !formality || !salutation ) {
 				return;
 			}
