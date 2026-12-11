@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.6.1]
+
+### Hinzugefügt
+- Vollständige WordPress-Multisite-Unterstützung bei Netzwerk-Aktivierung: Speicherung über `site_option` (inklusive Bereinigung in `uninstall.php`), Menüeintrag unter *Netzwerkverwaltung → Einstellungen → Update-Log* (`manage_network_options`) sowie `network_home_url()` im E-Mail-Betreff und GitHub-User-Agent.
+- Automatisierter Release-Workflow über GitHub Actions (`.github/workflows/release.yml`), der bei Tag-Pushes (`v*`) die Version prüft, Tests und `./build.sh --clean` ausführt und `dist/gw_wp_update_log.zip` als Release-Asset veröffentlicht.
+
 ## [0.6.0]
 
 ### Hinzugefügt

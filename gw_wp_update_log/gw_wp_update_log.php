@@ -4,7 +4,7 @@
 Plugin Name: Update log
 Plugin URI: https://github.com/livelongandprosper/gw_wp_update_log
 Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
-Version: 0.6.0
+Version: 0.6.1
 Requires at least: 5.5
 Requires PHP: 7.0
 Author: Gregor Wendland
