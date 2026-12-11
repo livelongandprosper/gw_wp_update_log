@@ -31,6 +31,7 @@ ROOT_DIR="${SCRIPT_DIR}"
 
 # Locate plugin source directory
 PLUGIN_SLUG="gw_wp_update_log"
+GITHUB_REPO="livelongandprosper/gw_wp_update_log"
 if [[ -f "${ROOT_DIR}/gw_wp_update_log.php" ]]; then
   PLUGIN_DIR="${ROOT_DIR}"
 elif [[ -d "${ROOT_DIR}/gw_wp_update_log" && -f "${ROOT_DIR}/gw_wp_update_log/gw_wp_update_log.php" ]]; then
@@ -104,6 +105,14 @@ if [[ -z "${VERSION}" ]]; then
 else
   echo -e "📦 Plugin Slug:    ${BOLD}${PLUGIN_SLUG}${RESET}"
   echo -e "🏷️  Plugin Version: ${BOLD}v${VERSION}${RESET}"
+  echo -e "🔗 GitHub Repo:    ${BOLD}${GITHUB_REPO}${RESET}"
+fi
+
+# Verify GITHUB_REPO constant in plugin file matches build configuration
+PLUGIN_GITHUB_REPO=$(grep -E "const GITHUB_REPO[[:space:]]*=" "${PLUGIN_FILE}" | head -n1 | sed -E "s/.*['\"]([^'\"]+)['\"].*/\1/" | tr -d '\r\n')
+if [[ -n "${PLUGIN_GITHUB_REPO}" && "${PLUGIN_GITHUB_REPO}" != "${GITHUB_REPO}" ]]; then
+  echo -e "${RED}Error: GITHUB_REPO in ${PLUGIN_FILE} ('${PLUGIN_GITHUB_REPO}') does not match '${GITHUB_REPO}'.${RESET}"
+  exit 1
 fi
 
 # 2. Clean build & dist directories if requested
@@ -298,4 +307,9 @@ echo -e "\n${BOLD}WordPress Upload Instructions:${RESET}"
 echo "1. Go to WordPress Admin: Plugins > Add New (Installieren) > Upload Plugin (Plugin hochladen)"
 echo "2. Select '${LATEST_ZIP}' (or '${VERSIONED_ZIP}')"
 echo "3. Click 'Install Now' and activate the plugin."
+echo -e "\n${BOLD}GitHub Release Instructions (${GITHUB_REPO}):${RESET}"
+echo "1. Commit & tag:  git tag -a v${VERSION} -m \"Release v${VERSION}\" && git push origin main --tags"
+echo "2. Create release: https://github.com/${GITHUB_REPO}/releases/new?tag=v${VERSION}"
+echo "   (or via CLI:    gh release create v${VERSION} \"${LATEST_ZIP}\" --repo ${GITHUB_REPO} --title \"v${VERSION}\")"
+echo "3. Upload '${LATEST_ZIP}' as release asset (required for automatic WordPress updates)."
 echo ""

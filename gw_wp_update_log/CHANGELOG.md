@@ -5,6 +5,13 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.6.0]
+
+### Hinzugefügt
+- Automatische Plugin-Updates über öffentliche GitHub-Releases (inklusive Plugin-Detail-Modal und Site-Transient-Caching).
+- Wählbare Anredeform (`Sie` / `Du`) in den E-Mail-Einstellungen unter *Werkzeuge → Update-Log* inklusive Anpassung des E-Mail-Textes und der Standard-Anrede (`Guten Tag,` bzw. `Hallo,`).
+- `uninstall.php` entfernt beim Deinstallieren zusätzlich den Update-Cache (`gw_wp_update_log_github_release`).
+
 ## [0.5.1]
 
 ### Behoben

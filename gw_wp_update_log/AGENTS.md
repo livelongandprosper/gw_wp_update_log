@@ -55,7 +55,7 @@ Alles steckt in der Klasse `gw_wp_update_log` in `gw_wp_update_log.php`:
   Einträge, aus denen die E-Mail gebaut wurde; nur diese werden markiert.
 - **Formulardaten** immer über `get_post_string()` lesen (prüft auf String).
 - **E-Mail**: `get_unreported_updates()`, `get_mail_subject()`, `get_mail_body()`. Die
-  Texte der E-Mail sind absichtlich fest auf Deutsch und immer in der Sie-Form. Der Knopf
+  Texte der E-Mail sind absichtlich fest auf Deutsch (wahlweise in der Sie- oder Du-Form). Der Knopf
   baut per JavaScript einen `mailto:`-Link (nur reiner Text möglich).
 - **Formulare**: laufen über `admin-post.php` → `handle_admin_action()` mit Nonce und
   `manage_options`-Prüfung.
@@ -93,7 +93,8 @@ auslösen, Seite prüfen). In Testdaten gehören keine echten Kundennamen oder -
 
 ## Release-Prozess
 
-1. Version im Plugin-Header (`gw_wp_update_log.php`) erhöhen.
+1. Version im Plugin-Header (`gw_wp_update_log.php`) erhöhen (`GITHUB_REPO` zeigt auf `livelongandprosper/gw_wp_update_log`).
 2. Neuen Abschnitt in `CHANGELOG.md` (und ggf. `README.md`) ergänzen.
-3. Release-Paket mit `./build.sh` erstellen (erzeugt ZIP-Dateien unter `dist/`).
-4. Änderungen committen und taggen (`vX.Y`).
+3. Release-Paket mit `./build.sh` erstellen (prüft Tests und `GITHUB_REPO`, erzeugt ZIP-Dateien unter `dist/`).
+4. Änderungen nach `https://github.com/livelongandprosper/gw_wp_update_log` committen, taggen (`vX.Y`) und pushen.
+5. Auf GitHub (`https://github.com/livelongandprosper/gw_wp_update_log/releases`) ein Release für den Tag `vX.Y` anlegen und `dist/gw_wp_update_log.zip` als Release-Asset hochladen (damit Kunden-Websites das Update automatisch erhalten).

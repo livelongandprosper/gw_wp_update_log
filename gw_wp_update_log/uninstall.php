@@ -6,3 +6,4 @@ if ( !defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 delete_option( 'gw_wp_update_log_entries' );
 delete_option( 'gw_wp_update_log_settings' );
+delete_site_transient( 'gw_wp_update_log_github_release' );

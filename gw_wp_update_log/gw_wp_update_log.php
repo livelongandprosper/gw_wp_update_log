@@ -2,9 +2,9 @@
 
 /*
 Plugin Name: Update log
-Plugin URI:
+Plugin URI: https://github.com/livelongandprosper/gw_wp_update_log
 Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
-Version: 0.5.1
+Version: 0.6.0
 Requires at least: 5.5
 Requires PHP: 7.0
 Author: Gregor Wendland
@@ -61,6 +61,15 @@ class gw_wp_update_log {
 	const LEGACY_INDEX_CONTENT = "<?php\n// silence!\n";
 	const LEGACY_HTACCESS_CONTENT = "Require all denied\n\nOrder allow,deny\nDeny from all\n";
 
+	/** public GitHub repository (owner/repo) used for self-updates */
+	const GITHUB_REPO = 'livelongandprosper/gw_wp_update_log';
+
+	/** site transient key for caching the latest GitHub release metadata */
+	const UPDATE_TRANSIENT = 'gw_wp_update_log_github_release';
+
+	/** cache lifetime (12 hours) for successful GitHub release lookups */
+	const UPDATE_CACHE_TTL = 43200;
+
 	/**
 	 * directory in which versions up to 0.4 stored their log files
 	 * @var string
@@ -102,6 +111,10 @@ class gw_wp_update_log {
 		add_action( '_core_updated_successfully', array( $this, 'on_core_updated' ), 1, 1 );
 		// single updates that fail while downloading/unpacking never reach upgrader_process_complete
 		add_action( 'shutdown', array( $this, 'on_shutdown' ) );
+
+		// self-updater via public GitHub releases
+		add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'check_for_plugin_update' ) );
+		add_filter( 'plugins_api', array( $this, 'plugin_update_info' ), 10, 3 );
 	}
 
 	/**
@@ -267,6 +280,10 @@ class gw_wp_update_log {
 			unset( $this->_pending[ $key ] );
 		}
 		$this->add_entries( $entries );
+
+		if( $type === 'plugin' && in_array( plugin_basename( __FILE__ ), $items, true ) ) {
+			delete_site_transient( self::UPDATE_TRANSIENT );
+		}
 	}
 
 	/**
@@ -330,6 +347,148 @@ class gw_wp_update_log {
 			'success'  => true,
 			'reported' => false,
 		) ) );
+	}
+
+	/* ---------------------------------------------------------------------
+	 * GitHub Self-Updater
+	 * ------------------------------------------------------------------- */
+
+	/**
+	 * Injects update information from the latest public GitHub release into
+	 * WordPress's plugin update transient.
+	 *
+	 * @param object $transient
+	 * @return object
+	 */
+	public function check_for_plugin_update( $transient ) {
+		if( !is_object( $transient ) || empty( $transient->checked ) || !is_array( $transient->checked ) ) {
+			return $transient;
+		}
+		$plugin_file = plugin_basename( __FILE__ );
+		if( empty( $transient->checked[ $plugin_file ] ) ) {
+			return $transient;
+		}
+		$current_version = (string) $transient->checked[ $plugin_file ];
+		$release = $this->get_latest_github_release();
+		if( !$release || empty( $release['version'] ) || empty( $release['package'] ) ) {
+			return $transient;
+		}
+		if( version_compare( $release['version'], $current_version, '>' ) ) {
+			if( !isset( $transient->response ) || !is_array( $transient->response ) ) {
+				$transient->response = array();
+			}
+			$transient->response[ $plugin_file ] = (object) array(
+				'slug'        => dirname( $plugin_file ),
+				'plugin'      => $plugin_file,
+				'new_version' => $release['version'],
+				'url'         => $release['url'],
+				'package'     => $release['package'],
+			);
+		}
+		return $transient;
+	}
+
+	/**
+	 * Provides plugin details for the WordPress "View details" modal.
+	 *
+	 * @param false|object|array $result
+	 * @param string $action
+	 * @param object $args
+	 * @return false|object|array
+	 */
+	public function plugin_update_info( $result, $action, $args ) {
+		if( $action !== 'plugin_information' || !is_object( $args ) || empty( $args->slug ) ) {
+			return $result;
+		}
+		$plugin_file = plugin_basename( __FILE__ );
+		$plugin_slug = dirname( $plugin_file );
+		if( $args->slug !== $plugin_slug ) {
+			return $result;
+		}
+		$release = $this->get_latest_github_release();
+		if( !$release ) {
+			return $result;
+		}
+		$plugin_info = $this->read_plugin_info( $plugin_file );
+
+		$info = new stdClass();
+		$info->name = $plugin_info['name'] !== '' ? $plugin_info['name'] : 'Update log';
+		$info->slug = $plugin_slug;
+		$info->version = $release['version'];
+		$info->author = '<a href="https://gregor-wendland.com">Gregor Wendland</a>';
+		$info->homepage = $release['url'];
+		$info->download_link = $release['package'];
+		$info->last_updated = $release['published_at'];
+		$info->requires = '5.5';
+		$info->requires_php = '7.0';
+		$info->sections = array(
+			'changelog' => nl2br( esc_html( $release['changelog'] ) ),
+		);
+		return $info;
+	}
+
+	/**
+	 * Fetches and caches the latest release metadata from the public GitHub API.
+	 *
+	 * @return array|false release data array or false on failure/missing asset
+	 */
+	private function get_latest_github_release() {
+		$cached = get_site_transient( self::UPDATE_TRANSIENT );
+		if( is_array( $cached ) ) {
+			if( !empty( $cached['error'] ) ) {
+				return false;
+			}
+			if( !empty( $cached['version'] ) && !empty( $cached['package'] ) ) {
+				return $cached;
+			}
+		}
+
+		$wp_version = isset( $GLOBALS['wp_version'] ) ? (string) $GLOBALS['wp_version'] : '5.5';
+		$response = wp_remote_get(
+			'https://api.github.com/repos/' . self::GITHUB_REPO . '/releases/latest',
+			array(
+				'timeout' => 10,
+				'headers' => array(
+					'Accept'     => 'application/vnd.github+json',
+					'User-Agent' => 'WordPress/' . $wp_version . '; ' . home_url(),
+				),
+			)
+		);
+		if( is_wp_error( $response ) || (int) wp_remote_retrieve_response_code( $response ) !== 200 ) {
+			set_site_transient( self::UPDATE_TRANSIENT, array( 'error' => true ), 3600 );
+			return false;
+		}
+
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if( !is_array( $data ) || empty( $data['tag_name'] ) ) {
+			set_site_transient( self::UPDATE_TRANSIENT, array( 'error' => true ), 3600 );
+			return false;
+		}
+
+		$version = ltrim( (string) $data['tag_name'], 'vV' );
+		$package = '';
+		if( isset( $data['assets'] ) && is_array( $data['assets'] ) ) {
+			foreach( $data['assets'] as $asset ) {
+				if( is_array( $asset ) && isset( $asset['name'], $asset['browser_download_url'] ) && $asset['name'] === 'gw_wp_update_log.zip' ) {
+					$package = (string) $asset['browser_download_url'];
+					break;
+				}
+			}
+		}
+		if( $version === '' || $package === '' ) {
+			set_site_transient( self::UPDATE_TRANSIENT, array( 'error' => true ), 3600 );
+			return false;
+		}
+
+		$release = array(
+			'version'      => $version,
+			'package'      => $package,
+			'url'          => isset( $data['html_url'] ) ? (string) $data['html_url'] : '',
+			'changelog'    => isset( $data['body'] ) ? (string) $data['body'] : '',
+			'published_at' => isset( $data['published_at'] ) ? (string) $data['published_at'] : '',
+		);
+		set_site_transient( self::UPDATE_TRANSIENT, $release, self::UPDATE_CACHE_TTL );
+		return $release;
 	}
 
 	/* ---------------------------------------------------------------------
@@ -405,16 +564,26 @@ class gw_wp_update_log {
 	}
 
 	/**
-	 * @return array e-mail settings with the keys recipient, salutation and sender
+	 * @param string $formality 'sie' or 'du'
+	 * @return string default salutation matching the formality
+	 */
+	private function get_default_salutation( $formality ) {
+		return $formality === 'du' ? 'Hallo,' : 'Guten Tag,';
+	}
+
+	/**
+	 * @return array e-mail settings with the keys recipient, formality, salutation and sender
 	 */
 	private function get_settings() {
 		$settings = get_option( self::OPTION_SETTINGS, array() );
 		if( !is_array( $settings ) ) {
 			$settings = array();
 		}
+		$formality = isset( $settings['formality'] ) && $settings['formality'] === 'du' ? 'du' : 'sie';
 		return array(
 			'recipient'  => isset( $settings['recipient'] ) ? (string) $settings['recipient'] : '',
-			'salutation' => isset( $settings['salutation'] ) && $settings['salutation'] !== '' ? (string) $settings['salutation'] : 'Guten Tag,',
+			'formality'  => $formality,
+			'salutation' => isset( $settings['salutation'] ) && $settings['salutation'] !== '' ? (string) $settings['salutation'] : $this->get_default_salutation( $formality ),
 			'sender'     => isset( $settings['sender'] ) ? (string) $settings['sender'] : '',
 		);
 	}
@@ -516,10 +685,22 @@ class gw_wp_update_log {
 			$sender = $user && !empty( $user->display_name ) ? $user->display_name : '';
 		}
 
-		return $settings['salutation'] . "\n\n"
-			. "Ihre Website ist wieder auf dem aktuellen Stand.\n\n"
+		$is_du = isset( $settings['formality'] ) && $settings['formality'] === 'du';
+		$salutation = isset( $settings['salutation'] ) && $settings['salutation'] !== ''
+			? $settings['salutation']
+			: $this->get_default_salutation( $is_du ? 'du' : 'sie' );
+
+		$intro = $is_du
+			? 'Deine Website ist wieder auf dem aktuellen Stand.'
+			: 'Ihre Website ist wieder auf dem aktuellen Stand.';
+		$backup_line = $is_du
+			? '- erstellen einer vollständigen Sicherheitskopie deiner Website'
+			: '- erstellen einer vollständigen Sicherheitskopie Ihrer Website';
+
+		return $salutation . "\n\n"
+			. $intro . "\n\n"
 			. "Folgende Schritte sind erfolgt:\n"
-			. "- erstellen einer vollständigen Sicherheitskopie Ihrer Website\n"
+			. $backup_line . "\n"
 			. "- Updates durchführen (" . implode( ', ', $texts ) . ")\n"
 			. "- Funktionstest\n\n\n"
 			. "Viele Grüße\n\n"
@@ -614,9 +795,15 @@ class gw_wp_update_log {
 		$args = array( 'page' => self::PAGE_SLUG );
 
 		if( $do === 'save_settings' ) {
+			$formality = $this->get_post_string( 'gw_formality' ) === 'du' ? 'du' : 'sie';
+			$salutation = sanitize_text_field( $this->get_post_string( 'gw_salutation' ) );
+			if( $salutation === '' ) {
+				$salutation = $this->get_default_salutation( $formality );
+			}
 			update_option( self::OPTION_SETTINGS, array(
 				'recipient'  => sanitize_email( $this->get_post_string( 'gw_recipient' ) ),
-				'salutation' => sanitize_text_field( $this->get_post_string( 'gw_salutation' ) ),
+				'formality'  => $formality,
+				'salutation' => $salutation,
 				'sender'     => sanitize_text_field( $this->get_post_string( 'gw_sender' ) ),
 			), false );
 			$args['gw_msg'] = 'saved';
@@ -765,12 +952,38 @@ class gw_wp_update_log {
 		$this->open_form( 'save_settings' );
 		echo '<p><label for="gw-recipient">' . esc_html__( 'Recipient', $td ) . '</label><br>';
 		echo '<input type="email" id="gw-recipient" name="gw_recipient" class="regular-text" value="' . esc_attr( $settings['recipient'] ) . '"></p>';
+		echo '<p><label for="gw-formality">' . esc_html__( 'Form of address', $td ) . '</label><br>';
+		echo '<select id="gw-formality" name="gw_formality">';
+		echo '<option value="sie"' . ( $settings['formality'] === 'sie' ? ' selected' : '' ) . '>' . esc_html__( 'Formal (Sie)', $td ) . '</option>';
+		echo '<option value="du"' . ( $settings['formality'] === 'du' ? ' selected' : '' ) . '>' . esc_html__( 'Informal (Du)', $td ) . '</option>';
+		echo '</select></p>';
 		echo '<p><label for="gw-salutation">' . esc_html__( 'Salutation', $td ) . '</label><br>';
 		echo '<input type="text" id="gw-salutation" name="gw_salutation" class="regular-text" value="' . esc_attr( $settings['salutation'] ) . '"></p>';
 		echo '<p><label for="gw-sender">' . esc_html__( 'Name below the greeting', $td ) . '</label><br>';
 		echo '<input type="text" id="gw-sender" name="gw_sender" class="regular-text" value="' . esc_attr( $settings['sender'] ) . '"></p>';
 		echo '<button type="submit" class="button">' . esc_html__( 'Save settings', $td ) . '</button>';
 		echo '</form>';
+		?>
+		<script>
+		( function() {
+			var formality = document.getElementById( 'gw-formality' ),
+				salutation = document.getElementById( 'gw-salutation' ),
+				defaults = <?php echo wp_json_encode( array(
+					'sie' => $this->get_default_salutation( 'sie' ),
+					'du'  => $this->get_default_salutation( 'du' ),
+				) ); ?>;
+			if( !formality || !salutation ) {
+				return;
+			}
+			formality.addEventListener( 'change', function() {
+				var val = salutation.value.trim();
+				if( val === '' || val === defaults.sie || val === defaults.du ) {
+					salutation.value = defaults[ formality.value ] || defaults.sie;
+				}
+			} );
+		} )();
+		</script>
+		<?php
 
 		// --- list of updates ---
 		echo '<h2>' . esc_html__( 'Updates', $td ) . '</h2>';

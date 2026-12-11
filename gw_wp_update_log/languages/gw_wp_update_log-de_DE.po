@@ -132,3 +132,12 @@ msgstr "Fr√ºhere Versionen dieses Plugins haben Log-Dateien in %s abgelegt. Gel√
 
 msgid "Copying did not work. Please select the text and copy it manually."
 msgstr "Kopieren hat nicht funktioniert. Bitte den Text markieren und von Hand kopieren."
+
+msgid "Form of address"
+msgstr "Anredeform"
+
+msgid "Formal (Sie)"
+msgstr "Sie"
+
+msgid "Informal (Du)"
+msgstr "Du"

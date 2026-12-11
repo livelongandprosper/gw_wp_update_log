@@ -21,13 +21,22 @@ define( 'WPINC', 'wp-includes' );
 define( 'ABSPATH', $base . '/' );
 define( 'WP_CONTENT_DIR', $base . '/content' );
 define( 'WP_PLUGIN_DIR', WP_CONTENT_DIR . '/plugins' );
-$GLOBALS['opt'] = array(); $GLOBALS['hooks'] = array(); $GLOBALS['wp_version'] = '6.8.1'; $GLOBALS['user'] = 'admin';
+$GLOBALS['opt'] = array(); $GLOBALS['transients'] = array(); $GLOBALS['hooks'] = array(); $GLOBALS['wp_version'] = '6.8.1'; $GLOBALS['user'] = 'admin'; $GLOBALS['remote_get_cb'] = null;
 
 class Redirect extends Exception {}
+class WP_Error {}
 function register_activation_hook() {} function register_deactivation_hook() {}
 function add_action( $h, $cb ) { $GLOBALS['hooks'][ $h ] = $cb; } function add_filter( $h, $cb ) { $GLOBALS['hooks'][ $h ] = $cb; }
 function get_option( $k, $d = false ) { return isset( $GLOBALS['opt'][ $k ] ) ? $GLOBALS['opt'][ $k ] : $d; }
 function update_option( $k, $v ) { $GLOBALS['opt'][ $k ] = $v; } function delete_option( $k ) { unset( $GLOBALS['opt'][ $k ] ); }
+function get_site_transient( $k ) { return isset( $GLOBALS['transients'][ $k ] ) ? $GLOBALS['transients'][ $k ] : false; }
+function set_site_transient( $k, $v, $e = 0 ) { $GLOBALS['transients'][ $k ] = $v; return true; }
+function delete_site_transient( $k ) { unset( $GLOBALS['transients'][ $k ] ); return true; }
+function wp_remote_get( $u, $a = array() ) { return is_callable( $GLOBALS['remote_get_cb'] ) ? call_user_func( $GLOBALS['remote_get_cb'], $u, $a ) : array( 'response' => array( 'code' => 500 ), 'body' => '' ); }
+function wp_remote_retrieve_response_code( $r ) { return is_array( $r ) && isset( $r['response']['code'] ) ? $r['response']['code'] : ''; }
+function wp_remote_retrieve_body( $r ) { return is_array( $r ) && isset( $r['body'] ) ? $r['body'] : ''; }
+function is_wp_error( $x ) { return $x instanceof WP_Error; }
+function plugin_basename( $f ) { return basename( dirname( $f ) ) . '/' . basename( $f ); }
 function wp_cache_delete() {}
 function validate_file( $f ) { return ( strpos( $f, '..' ) !== false || substr( $f, 0, 1 ) === '/' ) ? 1 : 0; }
 function get_file_data( $p, $h ) { $c = file_get_contents( $p ); $o = array(); foreach( $h as $k => $r ) { $o[ $k ] = preg_match( '/^[ \t\/*#@]*' . preg_quote( $r, '/' ) . ':(.*)$/mi', $c, $m ) ? trim( $m[1] ) : ''; } return $o; }
@@ -108,6 +117,13 @@ ok( $call( 'get_mail_body', $u, $call( 'get_settings' ) ) === $expected, 'body: 
 unset( $GLOBALS['opt'][ $S ] );
 $body = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '', 'new' => '2.0' ) ), $call( 'get_settings' ) );
 ok( strpos( $body, "Guten Tag,\n" ) === 0 && substr( $body, -5 ) === 'admin' && strpos( $body, '(Plugin X auf Version 2.0)' ) !== false, 'body: defaults, sender falls back to user, no old version' );
+$GLOBALS['opt'][ $S ] = array( 'formality' => 'du', 'salutation' => '', 'sender' => 'Max' );
+$du_settings = $call( 'get_settings' );
+$du_body = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '1.0', 'new' => '2.0' ) ), $du_settings );
+ok( $du_settings['salutation'] === 'Hallo,' && strpos( $du_body, "Hallo,\n\nDeine Website ist wieder auf dem aktuellen Stand." ) === 0 && strpos( $du_body, 'Sicherheitskopie deiner Website' ) !== false, 'body: du formality with default salutation' );
+$GLOBALS['opt'][ $S ] = array( 'formality' => 'du', 'salutation' => 'Hallo Max,', 'sender' => 'Anna' );
+$du_custom = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '1.0', 'new' => '2.0' ) ), $call( 'get_settings' ) );
+ok( strpos( $du_custom, "Hallo Max,\n\nDeine Website" ) === 0, 'body: du formality keeps custom salutation' );
 $GLOBALS['opt'][ $E ] = array( $entry( 'a', '1.0', '2.0', true, false, 100 ), $entry( 'a', '2.0', '1.0', true, false, 200 ) );
 ok( $call( 'get_unreported_updates' ) === array(), 'update + rollback to the same version is not reported' );
 
@@ -135,7 +151,11 @@ ok( $GLOBALS['opt'][ $E ][2]['reported'] === false, 'mark as reported: missing/a
 $GLOBALS['opt'][ $E ] = array( $entry( '<script>alert(1)</script>', '1', '2' ) ); $html = $page();
 ok( strpos( $html, '<script>alert' ) === false && strpos( $html, '&lt;script&gt;alert' ) !== false, 'page: names are escaped' );
 $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => ' kundin@example.org ', 'gw_salutation' => 'Hallo <b>Frau Muster</b>,', 'gw_sender' => 'Max Beispiel' ) );
-ok( $GLOBALS['opt'][ $S ] === array( 'recipient' => 'kundin@example.org', 'salutation' => 'Hallo Frau Muster,', 'sender' => 'Max Beispiel' ), 'save settings' );
+ok( $GLOBALS['opt'][ $S ] === array( 'recipient' => 'kundin@example.org', 'formality' => 'sie', 'salutation' => 'Hallo Frau Muster,', 'sender' => 'Max Beispiel' ), 'save settings' );
+$post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'du@example.org', 'gw_formality' => 'du', 'gw_salutation' => '', 'gw_sender' => 'Max' ) );
+ok( $GLOBALS['opt'][ $S ] === array( 'recipient' => 'du@example.org', 'formality' => 'du', 'salutation' => 'Hallo,', 'sender' => 'Max' ), 'save settings: du formality with empty salutation sets Hallo,' );
+$post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'sie@example.org', 'gw_formality' => 'invalid', 'gw_salutation' => '', 'gw_sender' => '' ) );
+ok( $GLOBALS['opt'][ $S ]['formality'] === 'sie' && $GLOBALS['opt'][ $S ]['salutation'] === 'Guten Tag,', 'save settings: invalid formality falls back to sie' );
 $url = $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => array( 'a@b.de' ), 'gw_salutation' => array( 'x' ), 'gw_sender' => array() ) );
 ok( $GLOBALS['opt'][ $S ]['recipient'] === '' && strpos( $url, 'gw_msg=saved' ) !== false, 'save settings: array input does not crash' );
 $before = $GLOBALS['opt']; $url = $post( array( 'gw_do' => array( 'x' ) ) ); $post( array( 'gw_do' => 'unknown' ) );
@@ -164,6 +184,58 @@ ok( $call( 'delete_legacy_log_files' ) === 1 && is_file( $d . 'index.php' ) && i
 file_put_contents( $d . 'index.php', "<?php\n// silence!\n" );
 ok( $call( 'delete_legacy_log_files' ) === 0 && !is_dir( $d ), 'only own helper files left: directory removed' );
 ok( $call( 'delete_legacy_log_files' ) === 0 && $call( 'get_legacy_log_files' ) === array(), 'missing directory: nothing happens' );
+
+echo "# github updater\n";
+$pf = 'gw_wp_update_log/gw_wp_update_log.php';
+$tk = gw_wp_update_log::UPDATE_TRANSIENT;
+// available update (0.6.0 > 0.5.1)
+$GLOBALS['transients'] = array();
+$GLOBALS['remote_get_cb'] = function() {
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => json_encode( array(
+			'tag_name'     => 'v0.6.0',
+			'html_url'     => 'https://github.com/example/repo/releases/tag/v0.6.0',
+			'body'         => "New release\n- Feature A",
+			'published_at' => '2026-12-11T12:00:00Z',
+			'assets'       => array(
+				array( 'name' => 'other.zip', 'browser_download_url' => 'https://example.org/other.zip' ),
+				array( 'name' => 'gw_wp_update_log.zip', 'browser_download_url' => 'https://example.org/gw_wp_update_log.zip' ),
+			),
+		) ),
+	);
+};
+$tr = (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() );
+$res = $o->check_for_plugin_update( $tr );
+ok( isset( $res->response[ $pf ] ) && $res->response[ $pf ]->new_version === '0.6.0' && $res->response[ $pf ]->package === 'https://example.org/gw_wp_update_log.zip', 'updater: newer GitHub release injected into transient' );
+ok( isset( $GLOBALS['transients'][ $tk ]['version'] ) && $GLOBALS['transients'][ $tk ]['version'] === '0.6.0', 'updater: release cached in site transient' );
+// already up to date (uses cached 0.6.0)
+$tr2 = (object) array( 'checked' => array( $pf => '0.6.0' ), 'response' => array() );
+$res2 = $o->check_for_plugin_update( $tr2 );
+ok( empty( $res2->response ), 'updater: same version does not trigger update' );
+// plugins_api modal info
+$info = $o->plugin_update_info( false, 'plugin_information', (object) array( 'slug' => 'gw_wp_update_log' ) );
+ok( is_object( $info ) && $info->version === '0.6.0' && $info->download_link === 'https://example.org/gw_wp_update_log.zip' && strpos( $info->sections['changelog'], 'Feature A' ) !== false, 'updater: plugin_information modal populated' );
+ok( $o->plugin_update_info( false, 'plugin_information', (object) array( 'slug' => 'other-plugin' ) ) === false, 'updater: unrelated plugin slug untouched' );
+// clearing cache on self-update
+$h['upgrader_process_complete']( null, array( 'action' => 'update', 'type' => 'plugin', 'plugin' => $pf ) );
+ok( !isset( $GLOBALS['transients'][ $tk ] ), 'updater: transient cleared after self-update' );
+// release without gw_wp_update_log.zip asset
+$GLOBALS['transients'] = array();
+$GLOBALS['remote_get_cb'] = function() {
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => json_encode( array( 'tag_name' => 'v0.7.0', 'assets' => array( array( 'name' => 'wrong.zip', 'browser_download_url' => 'https://example.org/wrong.zip' ) ) ) ),
+	);
+};
+$res3 = $o->check_for_plugin_update( (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() ) );
+ok( empty( $res3->response ) && !empty( $GLOBALS['transients'][ $tk ]['error'] ), 'updater: missing zip asset offers no update and caches error' );
+// API error (WP_Error) and malformed transient
+$GLOBALS['transients'] = array();
+$GLOBALS['remote_get_cb'] = function() { return new WP_Error(); };
+$res4 = $o->check_for_plugin_update( (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() ) );
+ok( empty( $res4->response ) && !empty( $GLOBALS['transients'][ $tk ]['error'] ), 'updater: WP_Error handled gracefully and cached' );
+ok( $o->check_for_plugin_update( 'invalid' ) === 'invalid' && is_object( $o->check_for_plugin_update( (object) array() ) ), 'updater: malformed transient returned unchanged' );
 
 echo "\npassed: {$GLOBALS['passed']}, failed: {$GLOBALS['failed']}, skipped: " . ( empty( $GLOBALS['skipped'] ) ? 0 : 1 ) . "\n";
 exit( $GLOBALS['failed'] ? 1 : 0 );

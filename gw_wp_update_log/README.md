@@ -7,7 +7,7 @@ Requires at least: 5.5
 
 Requires PHP: 7.0
 
-Stable tag: 0.5.1
+Stable tag: 0.6.0
 
 License: GPLv3 or later
 
@@ -27,6 +27,11 @@ new version. "Prepare e-mail" builds the (German) update e-mail for the customer
 updates that have not been reported yet.
 
 ## Changelog ##
+### 0.6.0 ###
+* automatic plugin updates via public GitHub releases
+* selectable formal ("Sie") or informal ("Du") form of address in e-mail settings
+* see CHANGELOG.md for details
+
 ### 0.5.1 ###
 * bug fixes after a review (marking as reported, failed single updates, rollbacks, input checks)
 * see CHANGELOG.md for details
