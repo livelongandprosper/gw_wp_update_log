@@ -80,7 +80,7 @@ Alles steckt in der Klasse `gw_wp_update_log` in `gw_wp_update_log.php`:
 
 - Plugins, die per ZIP-Upload überschrieben werden (Aktion `install`), erscheinen nicht.
 - Fehlgeschlagene Core-Updates erscheinen nicht.
-- Multisite: `uninstall.php` löscht nur die Optionen der aktuellen Website.
+- Multisite: Bei Netzwerk-Aktivierung werden Log-Einträge und Einstellungen netzwerkweit über `site_option` gespeichert und unter *Netzwerkverwaltung → Einstellungen → Update-Log* angezeigt; bei einer Deinstallation bleiben lediglich Optionen bestehen, falls das Plugin zuvor auf einzelnen Subsites separat aktiviert war.
 - Der `mailto:`-Link kann bei sehr vielen Updates vom Mailprogramm gekürzt werden; dafür
   gibt es „Text kopieren“.
 
@@ -97,4 +97,4 @@ auslösen, Seite prüfen). In Testdaten gehören keine echten Kundennamen oder -
 2. Neuen Abschnitt in `CHANGELOG.md` (und ggf. `README.md`) ergänzen.
 3. Release-Paket mit `./build.sh` erstellen (prüft Tests und `GITHUB_REPO`, erzeugt ZIP-Dateien unter `dist/`).
 4. Änderungen nach `https://github.com/livelongandprosper/gw_wp_update_log` committen, taggen (`vX.Y`) und pushen.
-5. Auf GitHub (`https://github.com/livelongandprosper/gw_wp_update_log/releases`) ein Release für den Tag `vX.Y` anlegen und `dist/gw_wp_update_log.zip` als Release-Asset hochladen (damit Kunden-Websites das Update automatisch erhalten).
+5. Beim Push eines Tags `v*` erstellt `.github/workflows/release.yml` automatisch das GitHub-Release unter `https://github.com/livelongandprosper/gw_wp_update_log/releases` inklusive `gw_wp_update_log.zip` als Asset (alternativ manuell hochladen).

@@ -21,7 +21,7 @@ define( 'WPINC', 'wp-includes' );
 define( 'ABSPATH', $base . '/' );
 define( 'WP_CONTENT_DIR', $base . '/content' );
 define( 'WP_PLUGIN_DIR', WP_CONTENT_DIR . '/plugins' );
-$GLOBALS['opt'] = array(); $GLOBALS['transients'] = array(); $GLOBALS['hooks'] = array(); $GLOBALS['wp_version'] = '6.8.1'; $GLOBALS['user'] = 'admin'; $GLOBALS['remote_get_cb'] = null;
+$GLOBALS['opt'] = array(); $GLOBALS['site_opt'] = array(); $GLOBALS['transients'] = array(); $GLOBALS['hooks'] = array(); $GLOBALS['wp_version'] = '6.8.1'; $GLOBALS['user'] = 'admin'; $GLOBALS['remote_get_cb'] = null; $GLOBALS['multisite'] = false; $GLOBALS['network_active'] = false; $GLOBALS['network_caps'] = true; $GLOBALS['menus'] = array();
 
 class Redirect extends Exception {}
 class WP_Error {}
@@ -29,6 +29,16 @@ function register_activation_hook() {} function register_deactivation_hook() {}
 function add_action( $h, $cb ) { $GLOBALS['hooks'][ $h ] = $cb; } function add_filter( $h, $cb ) { $GLOBALS['hooks'][ $h ] = $cb; }
 function get_option( $k, $d = false ) { return isset( $GLOBALS['opt'][ $k ] ) ? $GLOBALS['opt'][ $k ] : $d; }
 function update_option( $k, $v ) { $GLOBALS['opt'][ $k ] = $v; } function delete_option( $k ) { unset( $GLOBALS['opt'][ $k ] ); }
+function is_multisite() { return !empty( $GLOBALS['multisite'] ); }
+function is_plugin_active_for_network( $p ) { return !empty( $GLOBALS['network_active'] ); }
+function get_site_option( $k, $d = false ) { return isset( $GLOBALS['site_opt'][ $k ] ) ? $GLOBALS['site_opt'][ $k ] : $d; }
+function update_site_option( $k, $v ) { $GLOBALS['site_opt'][ $k ] = $v; return true; }
+function delete_site_option( $k ) { unset( $GLOBALS['site_opt'][ $k ] ); return true; }
+function get_current_network_id() { return 1; }
+function network_home_url() { return 'https://network.example.org/'; }
+function network_admin_url( $s ) { return '/wp-admin/network/' . $s; }
+function add_management_page( $pt, $mt, $cap, $slug, $cb ) { $GLOBALS['menus'][] = array( 'admin', $slug, $cap ); }
+function add_submenu_page( $p, $pt, $mt, $cap, $slug, $cb ) { $GLOBALS['menus'][] = array( $p, $slug, $cap ); }
 function get_site_transient( $k ) { return isset( $GLOBALS['transients'][ $k ] ) ? $GLOBALS['transients'][ $k ] : false; }
 function set_site_transient( $k, $v, $e = 0 ) { $GLOBALS['transients'][ $k ] = $v; return true; }
 function delete_site_transient( $k ) { unset( $GLOBALS['transients'][ $k ] ); return true; }
@@ -45,7 +55,7 @@ function get_theme_root() { return WP_CONTENT_DIR . '/themes'; }
 function home_url() { return 'https://www.example.org/'; } function wp_parse_url( $u, $c ) { return parse_url( $u, $c ); }
 function wp_date( $f, $t = null ) { return gmdate( $f, $t === null ? 1796300000 : $t ); } // fixed "now": 2026-12-03
 function wp_get_current_user() { return (object) array( 'display_name' => $GLOBALS['user'] ); }
-function current_user_can() { return true; } function check_admin_referer() { return 1; }
+function current_user_can( $cap = '' ) { return $cap === 'manage_network_options' ? !empty( $GLOBALS['network_caps'] ) : true; } function check_admin_referer() { return 1; }
 function __( $s ) { return $s; } function esc_html__( $s ) { return $s; }
 function esc_html( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); } function esc_attr( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); } function esc_textarea( $s ) { return htmlspecialchars( $s, ENT_QUOTES ); }
 function esc_url( $s ) { return $s; } function esc_url_raw( $s, $p = null ) { $s = trim( (string) $s ); if( is_array( $p ) ) { $scheme = parse_url( $s, PHP_URL_SCHEME ); return ( is_string( $scheme ) && in_array( strtolower( $scheme ), $p, true ) ) ? $s : ''; } return $s; } function admin_url( $s ) { return '/wp-admin/' . $s; } function wp_json_encode( $x, $o = 0 ) { return json_encode( $x, $o ); }
@@ -250,6 +260,19 @@ $GLOBALS['remote_get_cb'] = function() { return new WP_Error(); };
 $res4 = $o->check_for_plugin_update( (object) array( 'checked' => array( $pf => '0.5.1' ), 'response' => array() ) );
 ok( empty( $res4->response ) && !empty( $GLOBALS['transients'][ $tk ]['error'] ), 'updater: WP_Error handled gracefully and cached' );
 ok( $o->check_for_plugin_update( 'invalid' ) === 'invalid' && is_object( $o->check_for_plugin_update( (object) array() ) ), 'updater: malformed transient returned unchanged' );
+
+echo "# multisite\n";
+$GLOBALS['multisite'] = true; $GLOBALS['network_active'] = true;
+$GLOBALS['site_opt'] = array(); $GLOBALS['opt'] = array(); $GLOBALS['menus'] = array();
+$o->add_admin_menu(); $o->add_network_admin_menu();
+ok( count( $GLOBALS['menus'] ) === 1 && $GLOBALS['menus'][0] === array( 'settings.php', gw_wp_update_log::PAGE_SLUG, 'manage_network_options' ), 'multisite: menu registered under network settings only' );
+$url_ms = $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'net@example.org', 'gw_formality' => 'du', 'gw_salutation' => '', 'gw_sender' => 'NetAdmin' ) );
+ok( isset( $GLOBALS['site_opt'][ $S ] ) && empty( $GLOBALS['opt'][ $S ] ) && strpos( $url_ms, '/wp-admin/network/settings.php' ) !== false, 'multisite: settings saved to site_option and redirected to network admin' );
+$h['upgrader_pre_download']( false, 'pkg', null, array( 'plugin' => 'a/a.php' ) ); plug( 'a', '1.3' );
+$h['upgrader_process_complete']( null, array( 'action' => 'update', 'type' => 'plugin', 'plugin' => 'a/a.php' ) );
+ok( !empty( $GLOBALS['site_opt'][ $E ] ) && empty( $GLOBALS['opt'][ $E ] ), 'multisite: update entries stored in site_option' );
+ok( $call( 'get_mail_subject' ) === 'Update Check für Homepage network.example.org Dezember 2026', 'multisite: mail subject uses network_home_url' );
+$GLOBALS['multisite'] = false; $GLOBALS['network_active'] = false;
 
 echo "\npassed: {$GLOBALS['passed']}, failed: {$GLOBALS['failed']}, skipped: " . ( empty( $GLOBALS['skipped'] ) ? 0 : 1 ) . "\n";
 exit( $GLOBALS['failed'] ? 1 : 0 );

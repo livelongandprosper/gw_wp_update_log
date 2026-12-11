@@ -100,6 +100,7 @@ class gw_wp_update_log {
 
 		add_action( 'init', array( $this, 'plugin_init' ) );
 		add_action( 'admin_menu', array( $this, 'add_admin_menu' ) );
+		add_action( 'network_admin_menu', array( $this, 'add_network_admin_menu' ) );
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle_admin_action' ) );
 
 		// remember the old version before an update starts ...
@@ -140,13 +141,53 @@ class gw_wp_update_log {
 	}
 
 	/**
+	 * @return bool true when running on Multisite and network-activated
+	 */
+	private function is_network_managed() {
+		if( !function_exists( 'is_multisite' ) || !is_multisite() ) {
+			return false;
+		}
+		if( !function_exists( 'is_plugin_active_for_network' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		return is_plugin_active_for_network( plugin_basename( __FILE__ ) );
+	}
+
+	/**
+	 * @return string capability required to view and manage the plugin page
+	 */
+	private function get_required_capability() {
+		return $this->is_network_managed() ? 'manage_network_options' : 'manage_options';
+	}
+
+	/**
 	 * adds admin menu pages
 	 */
 	public function add_admin_menu() {
+		if( $this->is_network_managed() ) {
+			return;
+		}
 		add_management_page(
 			__( 'Update log', $this->_plugin_text_domain ),
 			__( 'Update log', $this->_plugin_text_domain ),
 			'manage_options',
+			self::PAGE_SLUG,
+			array( $this, 'gw_wp_display_update_log_page' )
+		);
+	}
+
+	/**
+	 * adds the network admin menu page when network-activated on Multisite
+	 */
+	public function add_network_admin_menu() {
+		if( !$this->is_network_managed() ) {
+			return;
+		}
+		add_submenu_page(
+			'settings.php',
+			__( 'Update log', $this->_plugin_text_domain ),
+			__( 'Update log', $this->_plugin_text_domain ),
+			'manage_network_options',
 			self::PAGE_SLUG,
 			array( $this, 'gw_wp_display_update_log_page' )
 		);
@@ -444,13 +485,14 @@ class gw_wp_update_log {
 		}
 
 		$wp_version = isset( $GLOBALS['wp_version'] ) ? (string) $GLOBALS['wp_version'] : '5.5';
+		$site_url = ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'network_home_url' ) ) ? network_home_url() : home_url();
 		$response = wp_remote_get(
 			'https://api.github.com/repos/' . self::GITHUB_REPO . '/releases/latest',
 			array(
 				'timeout' => 10,
 				'headers' => array(
 					'Accept'     => 'application/vnd.github+json',
-					'User-Agent' => 'WordPress/' . $wp_version . '; ' . home_url(),
+					'User-Agent' => 'WordPress/' . $wp_version . '; ' . $site_url,
 				),
 			)
 		);
@@ -496,10 +538,42 @@ class gw_wp_update_log {
 	 * ------------------------------------------------------------------- */
 
 	/**
+	 * @param string $option
+	 * @param mixed $default
+	 * @return mixed
+	 */
+	private function get_plugin_option( $option, $default = false ) {
+		return $this->is_network_managed() ? get_site_option( $option, $default ) : get_option( $option, $default );
+	}
+
+	/**
+	 * @param string $option
+	 * @param mixed $value
+	 */
+	private function update_plugin_option( $option, $value ) {
+		if( $this->is_network_managed() ) {
+			update_site_option( $option, $value );
+		} else {
+			update_option( $option, $value, false );
+		}
+	}
+
+	/**
+	 * @param string $option
+	 */
+	private function delete_plugin_option( $option ) {
+		if( $this->is_network_managed() ) {
+			delete_site_option( $option );
+		} else {
+			delete_option( $option );
+		}
+	}
+
+	/**
 	 * @return array all log entries, oldest first
 	 */
 	private function get_entries() {
-		$stored = get_option( self::OPTION_ENTRIES, array() );
+		$stored = $this->get_plugin_option( self::OPTION_ENTRIES, array() );
 		$entries = array();
 		if( !is_array( $stored ) ) {
 			return $entries;
@@ -531,7 +605,12 @@ class gw_wp_update_log {
 	 * @return array all log entries, oldest first
 	 */
 	private function get_entries_for_update() {
-		wp_cache_delete( self::OPTION_ENTRIES, 'options' );
+		if( $this->is_network_managed() ) {
+			$network_id = function_exists( 'get_current_network_id' ) ? get_current_network_id() : 1;
+			wp_cache_delete( $network_id . ':' . self::OPTION_ENTRIES, 'site-options' );
+		} else {
+			wp_cache_delete( self::OPTION_ENTRIES, 'options' );
+		}
 		return $this->get_entries();
 	}
 
@@ -550,7 +629,7 @@ class gw_wp_update_log {
 		if( count( $entries ) > self::MAX_ENTRIES ) {
 			$entries = array_slice( $entries, -self::MAX_ENTRIES );
 		}
-		update_option( self::OPTION_ENTRIES, array_values( $entries ), false );
+		$this->update_plugin_option( self::OPTION_ENTRIES, array_values( $entries ) );
 	}
 
 	/**
@@ -575,7 +654,7 @@ class gw_wp_update_log {
 	 * @return array e-mail settings with the keys recipient, formality, salutation and sender
 	 */
 	private function get_settings() {
-		$settings = get_option( self::OPTION_SETTINGS, array() );
+		$settings = $this->get_plugin_option( self::OPTION_SETTINGS, array() );
 		if( !is_array( $settings ) ) {
 			$settings = array();
 		}
@@ -663,7 +742,8 @@ class gw_wp_update_log {
 	 */
 	private function get_mail_subject() {
 		$months = array( 1 => 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember' );
-		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$site_url = ( $this->is_network_managed() && function_exists( 'network_home_url' ) ) ? network_home_url() : home_url();
+		$host = (string) wp_parse_url( $site_url, PHP_URL_HOST );
 		$host = preg_replace( '/^www\./i', '', $host );
 		return 'Update Check für Homepage ' . $host . ' ' . $months[ (int) wp_date( 'n' ) ] . ' ' . wp_date( 'Y' );
 	}
@@ -786,7 +866,7 @@ class gw_wp_update_log {
 	 * handles the forms of the backend page
 	 */
 	public function handle_admin_action() {
-		if( !current_user_can( 'manage_options' ) ) {
+		if( !current_user_can( $this->get_required_capability() ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
 		}
 		check_admin_referer( self::ACTION );
@@ -800,12 +880,12 @@ class gw_wp_update_log {
 			if( $salutation === '' ) {
 				$salutation = $this->get_default_salutation( $formality );
 			}
-			update_option( self::OPTION_SETTINGS, array(
+			$this->update_plugin_option( self::OPTION_SETTINGS, array(
 				'recipient'  => sanitize_email( $this->get_post_string( 'gw_recipient' ) ),
 				'formality'  => $formality,
 				'salutation' => $salutation,
 				'sender'     => sanitize_text_field( $this->get_post_string( 'gw_sender' ) ),
-			), false );
+			) );
 			$args['gw_msg'] = 'saved';
 		} elseif( $do === 'mark_reported' ) {
 			// only the entries the e-mail on the page was built from, not what arrived since
@@ -819,14 +899,17 @@ class gw_wp_update_log {
 			$this->save_entries( $entries );
 			$args['gw_msg'] = 'reported';
 		} elseif( $do === 'delete_entries' ) {
-			delete_option( self::OPTION_ENTRIES );
+			$this->delete_plugin_option( self::OPTION_ENTRIES );
 			$args['gw_msg'] = 'entries_deleted';
 		} elseif( $do === 'delete_legacy_files' ) {
 			$args['gw_n'] = $this->delete_legacy_log_files();
 			$args['gw_msg'] = 'files_deleted';
 		}
 
-		wp_safe_redirect( add_query_arg( $args, admin_url( 'tools.php' ) ) );
+		$base_url = ( $this->is_network_managed() && function_exists( 'network_admin_url' ) )
+			? network_admin_url( 'settings.php' )
+			: admin_url( 'tools.php' );
+		wp_safe_redirect( add_query_arg( $args, $base_url ) );
 		exit;
 	}
 
@@ -859,7 +942,7 @@ class gw_wp_update_log {
 	 * displays the backend page
 	 */
 	public function gw_wp_display_update_log_page() {
-		if( !current_user_can( 'manage_options' ) ) {
+		if( !current_user_can( $this->get_required_capability() ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', $this->_plugin_text_domain ) );
 		}
 
