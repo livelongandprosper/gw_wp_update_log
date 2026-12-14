@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.7.0]
+
+### Hinzugefügt
+- Optionale `CC`- und `BCC`-Empfängerfelder in den E-Mail-Einstellungen sowie im Bereich „E-Mail vorbereiten“ (inklusive Übernahme in den `mailto:`-Link und deutscher Übersetzung).
+- Bereinigung und Validierung kommagetrennter/semikolongetrennter Adresslisten (inklusive Schutz gegen Header-/Query-Parameter-Injektion und beschädigte gespeicherte Einstellungen) sowie entsprechende Unit-Tests.
+
 ## [0.6.1]
 
 ### Hinzugefügt

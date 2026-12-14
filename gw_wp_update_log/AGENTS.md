@@ -96,5 +96,5 @@ auslösen, Seite prüfen). In Testdaten gehören keine echten Kundennamen oder -
 1. Version im Plugin-Header (`gw_wp_update_log.php`) erhöhen (`GITHUB_REPO` zeigt auf `livelongandprosper/gw_wp_update_log`).
 2. Neuen Abschnitt in `CHANGELOG.md` (und ggf. `README.md`) ergänzen.
 3. Release-Paket mit `./build.sh` erstellen (prüft Tests und `GITHUB_REPO`, erzeugt ZIP-Dateien unter `dist/`).
-4. Änderungen nach `https://github.com/livelongandprosper/gw_wp_update_log` committen, taggen (`vX.Y`) und pushen.
+4. Änderungen committen, immer einen lokalen Tag (`vX.Y.Z`, z. B. `v0.7.0`) vergeben und nach `https://github.com/livelongandprosper/gw_wp_update_log` pushen.
 5. Beim Push eines Tags `v*` erstellt `.github/workflows/release.yml` automatisch das GitHub-Release unter `https://github.com/livelongandprosper/gw_wp_update_log/releases` inklusive `gw_wp_update_log.zip` als Asset (alternativ manuell hochladen).

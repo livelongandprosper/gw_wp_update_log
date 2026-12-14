@@ -4,7 +4,7 @@
 Plugin Name: Update log
 Plugin URI: https://github.com/livelongandprosper/gw_wp_update_log
 Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
-Version: 0.6.1
+Version: 0.7.0
 Requires at least: 5.5
 Requires PHP: 7.0
 Author: Gregor Wendland
@@ -39,7 +39,7 @@ class gw_wp_update_log {
 	/** option that holds all log entries */
 	const OPTION_ENTRIES = 'gw_wp_update_log_entries';
 
-	/** option that holds the e-mail settings (recipient, salutation, sender name) */
+	/** option that holds the e-mail settings (recipient, cc, bcc, formality, salutation, sender name) */
 	const OPTION_SETTINGS = 'gw_wp_update_log_settings';
 
 	/** upper limit of stored entries, the oldest ones get dropped */
@@ -651,7 +651,39 @@ class gw_wp_update_log {
 	}
 
 	/**
-	 * @return array e-mail settings with the keys recipient, formality, salutation and sender
+	 * @param string $raw comma- or semicolon-separated list of e-mail addresses
+	 * @return string normalized comma-separated list of valid e-mail addresses
+	 */
+	private function sanitize_email_list( $raw ) {
+		if( !is_string( $raw ) || $raw === '' ) {
+			return '';
+		}
+		$valid = array();
+		foreach( preg_split( '/[,;\s]+/', $raw, -1, PREG_SPLIT_NO_EMPTY ) as $part ) {
+			if( !$this->is_valid_email( $part ) ) {
+				continue;
+			}
+			$email = sanitize_email( $part );
+			if( $email !== '' && $this->is_valid_email( $email ) && !in_array( $email, $valid, true ) ) {
+				$valid[] = $email;
+			}
+		}
+		return implode( ', ', $valid );
+	}
+
+	/**
+	 * @param string $email
+	 * @return bool
+	 */
+	private function is_valid_email( $email ) {
+		if( function_exists( 'is_email' ) ) {
+			return (bool) is_email( $email );
+		}
+		return filter_var( $email, FILTER_VALIDATE_EMAIL ) !== false;
+	}
+
+	/**
+	 * @return array e-mail settings with the keys recipient, cc, bcc, formality, salutation and sender
 	 */
 	private function get_settings() {
 		$settings = $this->get_plugin_option( self::OPTION_SETTINGS, array() );
@@ -660,10 +692,12 @@ class gw_wp_update_log {
 		}
 		$formality = isset( $settings['formality'] ) && $settings['formality'] === 'du' ? 'du' : 'sie';
 		return array(
-			'recipient'  => isset( $settings['recipient'] ) ? (string) $settings['recipient'] : '',
+			'recipient'  => isset( $settings['recipient'] ) && is_string( $settings['recipient'] ) ? sanitize_email( $settings['recipient'] ) : '',
+			'cc'         => isset( $settings['cc'] ) && is_string( $settings['cc'] ) ? $this->sanitize_email_list( $settings['cc'] ) : '',
+			'bcc'        => isset( $settings['bcc'] ) && is_string( $settings['bcc'] ) ? $this->sanitize_email_list( $settings['bcc'] ) : '',
 			'formality'  => $formality,
-			'salutation' => isset( $settings['salutation'] ) && $settings['salutation'] !== '' ? (string) $settings['salutation'] : $this->get_default_salutation( $formality ),
-			'sender'     => isset( $settings['sender'] ) ? (string) $settings['sender'] : '',
+			'salutation' => isset( $settings['salutation'] ) && is_string( $settings['salutation'] ) && $settings['salutation'] !== '' ? $settings['salutation'] : $this->get_default_salutation( $formality ),
+			'sender'     => isset( $settings['sender'] ) && is_string( $settings['sender'] ) ? $settings['sender'] : '',
 		);
 	}
 
@@ -882,6 +916,8 @@ class gw_wp_update_log {
 			}
 			$this->update_plugin_option( self::OPTION_SETTINGS, array(
 				'recipient'  => sanitize_email( $this->get_post_string( 'gw_recipient' ) ),
+				'cc'         => $this->sanitize_email_list( $this->get_post_string( 'gw_cc' ) ),
+				'bcc'        => $this->sanitize_email_list( $this->get_post_string( 'gw_bcc' ) ),
 				'formality'  => $formality,
 				'salutation' => $salutation,
 				'sender'     => sanitize_text_field( $this->get_post_string( 'gw_sender' ) ),
@@ -975,6 +1011,10 @@ class gw_wp_update_log {
 		} else {
 			echo '<p><label for="gw-mail-to">' . esc_html__( 'Recipient', $td ) . '</label><br>';
 			echo '<input type="email" id="gw-mail-to" class="regular-text" value="' . esc_attr( $settings['recipient'] ) . '"></p>';
+			echo '<p><label for="gw-mail-cc">' . esc_html__( 'CC', $td ) . '</label><br>';
+			echo '<input type="text" id="gw-mail-cc" class="regular-text" value="' . esc_attr( $settings['cc'] ) . '"></p>';
+			echo '<p><label for="gw-mail-bcc">' . esc_html__( 'BCC', $td ) . '</label><br>';
+			echo '<input type="text" id="gw-mail-bcc" class="regular-text" value="' . esc_attr( $settings['bcc'] ) . '"></p>';
 			echo '<p><label for="gw-mail-subject">' . esc_html__( 'Subject', $td ) . '</label><br>';
 			echo '<input type="text" id="gw-mail-subject" class="large-text" value="' . esc_attr( $this->get_mail_subject() ) . '"></p>';
 			echo '<p><label for="gw-mail-body">' . esc_html__( 'Text', $td ) . '</label><br>';
@@ -994,6 +1034,8 @@ class gw_wp_update_log {
 			<script>
 			( function() {
 				var to = document.getElementById( 'gw-mail-to' ),
+					cc = document.getElementById( 'gw-mail-cc' ),
+					bcc = document.getElementById( 'gw-mail-bcc' ),
 					subject = document.getElementById( 'gw-mail-subject' ),
 					body = document.getElementById( 'gw-mail-body' ),
 					hint = document.getElementById( 'gw-mail-hint' ),
@@ -1003,10 +1045,25 @@ class gw_wp_update_log {
 						'long'   => __( 'Long text: if the mail program cuts it off, use "Copy text".', $td ),
 					), JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
+				var formatAddresses = function( raw ) {
+					return raw.split( /[,;\s]+/ ).map( function( item ) {
+						return item.trim().replace( /[?&#]/g, '' );
+					} ).filter( Boolean ).map( encodeURIComponent ).join( ',' );
+				};
+
 				document.getElementById( 'gw-mail-open' ).addEventListener( 'click', function() {
-					var url = 'mailto:' + to.value.trim().replace( /[?&\s]/g, '' )
-						+ '?subject=' + encodeURIComponent( subject.value )
-						+ '&body=' + encodeURIComponent( body.value.replace( /\r?\n/g, '\r\n' ) );
+					var params = [];
+					var ccList = formatAddresses( cc.value );
+					var bccList = formatAddresses( bcc.value );
+					if( ccList ) {
+						params.push( 'cc=' + ccList );
+					}
+					if( bccList ) {
+						params.push( 'bcc=' + bccList );
+					}
+					params.push( 'subject=' + encodeURIComponent( subject.value ) );
+					params.push( 'body=' + encodeURIComponent( body.value.replace( /\r?\n/g, '\r\n' ) ) );
+					var url = 'mailto:' + to.value.trim().replace( /[?&#\s]/g, '' ) + '?' + params.join( '&' );
 					hint.textContent = url.length > 1900 ? texts.long : '';
 					window.location.href = url;
 				} );
@@ -1035,6 +1092,10 @@ class gw_wp_update_log {
 		$this->open_form( 'save_settings' );
 		echo '<p><label for="gw-recipient">' . esc_html__( 'Recipient', $td ) . '</label><br>';
 		echo '<input type="email" id="gw-recipient" name="gw_recipient" class="regular-text" value="' . esc_attr( $settings['recipient'] ) . '"></p>';
+		echo '<p><label for="gw-cc">' . esc_html__( 'CC', $td ) . '</label><br>';
+		echo '<input type="text" id="gw-cc" name="gw_cc" class="regular-text" value="' . esc_attr( $settings['cc'] ) . '"></p>';
+		echo '<p><label for="gw-bcc">' . esc_html__( 'BCC', $td ) . '</label><br>';
+		echo '<input type="text" id="gw-bcc" name="gw_bcc" class="regular-text" value="' . esc_attr( $settings['bcc'] ) . '"></p>';
 		echo '<p><label for="gw-formality">' . esc_html__( 'Form of address', $td ) . '</label><br>';
 		echo '<select id="gw-formality" name="gw_formality">';
 		echo '<option value="sie"' . ( $settings['formality'] === 'sie' ? ' selected' : '' ) . '>' . esc_html__( 'Formal (Sie)', $td ) . '</option>';

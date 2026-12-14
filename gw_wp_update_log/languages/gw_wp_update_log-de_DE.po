@@ -34,6 +34,12 @@ msgstr "Keine neuen Updates seit der letzten E-Mail."
 msgid "Recipient"
 msgstr "Empfänger"
 
+msgid "CC"
+msgstr "CC"
+
+msgid "BCC"
+msgstr "BCC"
+
 msgid "Subject"
 msgstr "Betreff"
 
