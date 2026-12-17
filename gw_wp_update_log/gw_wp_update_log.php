@@ -4,7 +4,7 @@
 Plugin Name: Update log
 Plugin URI: https://github.com/livelongandprosper/gw_wp_update_log
 Description: Logs plugin, theme and WordPress core updates (old and new version) and prepares the update e-mail for the customer.
-Version: 0.7.0
+Version: 0.8.0
 Requires at least: 5.5
 Requires PHP: 7.0
 Author: Gregor Wendland
@@ -643,11 +643,11 @@ class gw_wp_update_log {
 	}
 
 	/**
-	 * @param string $formality 'sie' or 'du'
+	 * @param string $formality 'sie', 'du' or 'eure'
 	 * @return string default salutation matching the formality
 	 */
 	private function get_default_salutation( $formality ) {
-		return $formality === 'du' ? 'Hallo,' : 'Guten Tag,';
+		return ( $formality === 'du' || $formality === 'eure' ) ? 'Hallo,' : 'Guten Tag,';
 	}
 
 	/**
@@ -690,7 +690,7 @@ class gw_wp_update_log {
 		if( !is_array( $settings ) ) {
 			$settings = array();
 		}
-		$formality = isset( $settings['formality'] ) && $settings['formality'] === 'du' ? 'du' : 'sie';
+		$formality = isset( $settings['formality'] ) && in_array( $settings['formality'], array( 'sie', 'du', 'eure' ), true ) ? $settings['formality'] : 'sie';
 		return array(
 			'recipient'  => isset( $settings['recipient'] ) && is_string( $settings['recipient'] ) ? sanitize_email( $settings['recipient'] ) : '',
 			'cc'         => isset( $settings['cc'] ) && is_string( $settings['cc'] ) ? $this->sanitize_email_list( $settings['cc'] ) : '',
@@ -772,14 +772,20 @@ class gw_wp_update_log {
 	}
 
 	/**
+	 * @return string site host without leading www.
+	 */
+	private function get_site_host() {
+		$site_url = ( $this->is_network_managed() && function_exists( 'network_home_url' ) ) ? network_home_url() : home_url();
+		$host = (string) wp_parse_url( $site_url, PHP_URL_HOST );
+		return preg_replace( '/^www\./i', '', $host );
+	}
+
+	/**
 	 * @return string subject of the update e-mail
 	 */
 	private function get_mail_subject() {
 		$months = array( 1 => 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember' );
-		$site_url = ( $this->is_network_managed() && function_exists( 'network_home_url' ) ) ? network_home_url() : home_url();
-		$host = (string) wp_parse_url( $site_url, PHP_URL_HOST );
-		$host = preg_replace( '/^www\./i', '', $host );
-		return 'Update Check für Homepage ' . $host . ' ' . $months[ (int) wp_date( 'n' ) ] . ' ' . wp_date( 'Y' );
+		return 'Update Check für Homepage ' . $this->get_site_host() . ' ' . $months[ (int) wp_date( 'n' ) ] . ' ' . wp_date( 'Y' );
 	}
 
 	/**
@@ -799,17 +805,26 @@ class gw_wp_update_log {
 			$sender = $user && !empty( $user->display_name ) ? $user->display_name : '';
 		}
 
-		$is_du = isset( $settings['formality'] ) && $settings['formality'] === 'du';
+		$formality = isset( $settings['formality'] ) && in_array( $settings['formality'], array( 'sie', 'du', 'eure' ), true )
+			? $settings['formality']
+			: 'sie';
 		$salutation = isset( $settings['salutation'] ) && $settings['salutation'] !== ''
 			? $settings['salutation']
-			: $this->get_default_salutation( $is_du ? 'du' : 'sie' );
+			: $this->get_default_salutation( $formality );
 
-		$intro = $is_du
-			? 'Deine Website ist wieder auf dem aktuellen Stand.'
-			: 'Ihre Website ist wieder auf dem aktuellen Stand.';
-		$backup_line = $is_du
-			? '- erstellen einer vollständigen Sicherheitskopie deiner Website'
-			: '- erstellen einer vollständigen Sicherheitskopie Ihrer Website';
+		$host = $this->get_site_host();
+		$website_label = $host !== '' ? 'Website ' . $host : 'Website';
+
+		if( $formality === 'eure' ) {
+			$intro = 'Eure ' . $website_label . ' ist wieder auf dem aktuellen Stand.';
+			$backup_line = '- erstellen einer vollständigen Sicherheitskopie eurer Website';
+		} elseif( $formality === 'du' ) {
+			$intro = 'Deine ' . $website_label . ' ist wieder auf dem aktuellen Stand.';
+			$backup_line = '- erstellen einer vollständigen Sicherheitskopie deiner Website';
+		} else {
+			$intro = 'Ihre ' . $website_label . ' ist wieder auf dem aktuellen Stand.';
+			$backup_line = '- erstellen einer vollständigen Sicherheitskopie Ihrer Website';
+		}
 
 		return $salutation . "\n\n"
 			. $intro . "\n\n"
@@ -909,7 +924,8 @@ class gw_wp_update_log {
 		$args = array( 'page' => self::PAGE_SLUG );
 
 		if( $do === 'save_settings' ) {
-			$formality = $this->get_post_string( 'gw_formality' ) === 'du' ? 'du' : 'sie';
+			$raw_formality = $this->get_post_string( 'gw_formality' );
+			$formality = in_array( $raw_formality, array( 'sie', 'du', 'eure' ), true ) ? $raw_formality : 'sie';
 			$salutation = sanitize_text_field( $this->get_post_string( 'gw_salutation' ) );
 			if( $salutation === '' ) {
 				$salutation = $this->get_default_salutation( $formality );
@@ -1100,6 +1116,7 @@ class gw_wp_update_log {
 		echo '<select id="gw-formality" name="gw_formality">';
 		echo '<option value="sie"' . ( $settings['formality'] === 'sie' ? ' selected' : '' ) . '>' . esc_html__( 'Formal (Sie)', $td ) . '</option>';
 		echo '<option value="du"' . ( $settings['formality'] === 'du' ? ' selected' : '' ) . '>' . esc_html__( 'Informal (Du)', $td ) . '</option>';
+		echo '<option value="eure"' . ( $settings['formality'] === 'eure' ? ' selected' : '' ) . '>' . esc_html__( 'Informal plural (Du / Eure)', $td ) . '</option>';
 		echo '</select></p>';
 		echo '<p><label for="gw-salutation">' . esc_html__( 'Salutation', $td ) . '</label><br>';
 		echo '<input type="text" id="gw-salutation" name="gw_salutation" class="regular-text" value="' . esc_attr( $settings['salutation'] ) . '"></p>';
@@ -1113,15 +1130,16 @@ class gw_wp_update_log {
 			var formality = document.getElementById( 'gw-formality' ),
 				salutation = document.getElementById( 'gw-salutation' ),
 				defaults = <?php echo wp_json_encode( array(
-					'sie' => $this->get_default_salutation( 'sie' ),
-					'du'  => $this->get_default_salutation( 'du' ),
+					'sie'  => $this->get_default_salutation( 'sie' ),
+					'du'   => $this->get_default_salutation( 'du' ),
+					'eure' => $this->get_default_salutation( 'eure' ),
 				), JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 			if( !formality || !salutation ) {
 				return;
 			}
 			formality.addEventListener( 'change', function() {
 				var val = salutation.value.trim();
-				if( val === '' || val === defaults.sie || val === defaults.du ) {
+				if( val === '' || val === defaults.sie || val === defaults.du || val === defaults.eure ) {
 					salutation.value = defaults[ formality.value ] || defaults.sie;
 				}
 			} );

@@ -5,6 +5,14 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 die Versionierung folgt so weit sinnvoll [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.8.0]
+
+### Hinzugefügt
+- Dritte Anredeform (`Du / Eure`) in den E-Mail-Einstellungen inklusive Standard-Anrede (`Hallo,`) und passendem E-Mail-Text („Eure Website …“ / „… eurer Website“).
+
+### Geändert
+- Einleitungssatz der Update-E-Mail nennt nun zusätzlich die Website-Adresse ohne `www.` (analog zum Betreff), z. B. `Ihre Website example.org ist wieder auf dem aktuellen Stand.`.
+
 ## [0.7.0]
 
 ### Hinzugefügt

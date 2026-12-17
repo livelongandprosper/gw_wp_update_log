@@ -147,3 +147,6 @@ msgstr "Sie"
 
 msgid "Informal (Du)"
 msgstr "Du"
+
+msgid "Informal plural (Du / Eure)"
+msgstr "Du / Eure"

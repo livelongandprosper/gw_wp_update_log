@@ -119,7 +119,7 @@ $u = $call( 'get_unreported_updates' );
 ok( count( $u ) === 3 && $u[0]['old'] === '1.0' && $u[0]['new'] === '1.2', 'two updates of a merged to 1.0 -> 1.2, failed b excluded' );
 ok( $call( 'get_mail_subject' ) === 'Update Check für Homepage example.org Dezember 2026', 'subject: host without www, German month' );
 $GLOBALS['opt'][ $S ] = array( 'recipient' => 'kundin@example.org', 'salutation' => 'Guten Tag Frau Muster,', 'sender' => 'Max Beispiel' );
-$expected = "Guten Tag Frau Muster,\n\nIhre Website ist wieder auf dem aktuellen Stand.\n\nFolgende Schritte sind erfolgt:\n"
+$expected = "Guten Tag Frau Muster,\n\nIhre Website example.org ist wieder auf dem aktuellen Stand.\n\nFolgende Schritte sind erfolgt:\n"
 	. "- erstellen einer vollständigen Sicherheitskopie Ihrer Website\n"
 	. "- Updates durchführen (Plugin Plug A von Version 1.0 auf Version 1.2, Theme Thema Eins von Version 3.0 auf Version 3.1, WordPress Basissoftware von Version 6.8.1 auf Version 6.9)\n"
 	. "- Funktionstest\n\n\nViele Grüße\n\nMax Beispiel";
@@ -130,10 +130,14 @@ ok( strpos( $body, "Guten Tag,\n" ) === 0 && substr( $body, -5 ) === 'admin' && 
 $GLOBALS['opt'][ $S ] = array( 'formality' => 'du', 'salutation' => '', 'sender' => 'Max' );
 $du_settings = $call( 'get_settings' );
 $du_body = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '1.0', 'new' => '2.0' ) ), $du_settings );
-ok( $du_settings['salutation'] === 'Hallo,' && strpos( $du_body, "Hallo,\n\nDeine Website ist wieder auf dem aktuellen Stand." ) === 0 && strpos( $du_body, 'Sicherheitskopie deiner Website' ) !== false, 'body: du formality with default salutation' );
+ok( $du_settings['salutation'] === 'Hallo,' && strpos( $du_body, "Hallo,\n\nDeine Website example.org ist wieder auf dem aktuellen Stand." ) === 0 && strpos( $du_body, 'Sicherheitskopie deiner Website' ) !== false, 'body: du formality with default salutation' );
 $GLOBALS['opt'][ $S ] = array( 'formality' => 'du', 'salutation' => 'Hallo Max,', 'sender' => 'Anna' );
 $du_custom = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '1.0', 'new' => '2.0' ) ), $call( 'get_settings' ) );
-ok( strpos( $du_custom, "Hallo Max,\n\nDeine Website" ) === 0, 'body: du formality keeps custom salutation' );
+ok( strpos( $du_custom, "Hallo Max,\n\nDeine Website example.org" ) === 0, 'body: du formality keeps custom salutation' );
+$GLOBALS['opt'][ $S ] = array( 'formality' => 'eure', 'salutation' => '', 'sender' => 'Max' );
+$eure_settings = $call( 'get_settings' );
+$eure_body = $call( 'get_mail_body', array( array( 'type' => 'plugin', 'name' => 'X', 'old' => '1.0', 'new' => '2.0' ) ), $eure_settings );
+ok( $eure_settings['salutation'] === 'Hallo,' && strpos( $eure_body, "Hallo,\n\nEure Website example.org ist wieder auf dem aktuellen Stand." ) === 0 && strpos( $eure_body, 'Sicherheitskopie eurer Website' ) !== false, 'body: eure formality with default salutation' );
 $GLOBALS['opt'][ $E ] = array( $entry( 'a', '1.0', '2.0', true, false, 100 ), $entry( 'a', '2.0', '1.0', true, false, 200 ) );
 ok( $call( 'get_unreported_updates' ) === array(), 'update + rollback to the same version is not reported' );
 
@@ -164,6 +168,8 @@ $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => ' kundin@example.org
 ok( $GLOBALS['opt'][ $S ] === array( 'recipient' => 'kundin@example.org', 'cc' => 'cc1@example.org, cc2@example.org', 'bcc' => 'bcc@example.org', 'formality' => 'sie', 'salutation' => 'Hallo Frau Muster,', 'sender' => 'Max Beispiel' ), 'save settings' );
 $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'du@example.org', 'gw_cc' => "evil@example.org\r\nBcc:hack@example.org, not-an-email, valid@example.org?subject=x", 'gw_bcc' => '<script>alert(1)</script>@example.org, clean@example.org', 'gw_formality' => 'du', 'gw_salutation' => '', 'gw_sender' => 'Max' ) );
 ok( $GLOBALS['opt'][ $S ] === array( 'recipient' => 'du@example.org', 'cc' => 'evil@example.org', 'bcc' => 'clean@example.org', 'formality' => 'du', 'salutation' => 'Hallo,', 'sender' => 'Max' ), 'save settings: cc/bcc sanitized, invalid/malformed addresses filtered, du formality sets Hallo,' );
+$post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'eure@example.org', 'gw_formality' => 'eure', 'gw_salutation' => '', 'gw_sender' => 'Max' ) );
+ok( $GLOBALS['opt'][ $S ]['formality'] === 'eure' && $GLOBALS['opt'][ $S ]['salutation'] === 'Hallo,', 'save settings: eure formality sets Hallo,' );
 $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => 'sie@example.org', 'gw_formality' => 'invalid', 'gw_salutation' => '', 'gw_sender' => '' ) );
 ok( $GLOBALS['opt'][ $S ]['formality'] === 'sie' && $GLOBALS['opt'][ $S ]['salutation'] === 'Guten Tag,', 'save settings: invalid formality falls back to sie' );
 $url = $post( array( 'gw_do' => 'save_settings', 'gw_recipient' => array( 'a@b.de' ), 'gw_cc' => array( 'cc@b.de' ), 'gw_bcc' => array( 'bcc@b.de' ), 'gw_salutation' => array( 'x' ), 'gw_sender' => array() ) );
@@ -171,7 +177,7 @@ ok( $GLOBALS['opt'][ $S ]['recipient'] === '' && $GLOBALS['opt'][ $S ]['cc'] ===
 $GLOBALS['opt'][ $E ] = array( $entry( 'a', '1.0', '2.0' ) );
 $GLOBALS['opt'][ $S ] = array( 'recipient' => 'to@example.org', 'cc' => array( 'bad' ), 'bcc' => "bad\r\n, ok@example.org" );
 $html = $page();
-ok( strpos( $html, 'id="gw-mail-cc"' ) !== false && strpos( $html, 'id="gw-mail-bcc"' ) !== false && strpos( $html, 'id="gw-cc"' ) !== false && strpos( $html, 'id="gw-bcc"' ) !== false && strpos( $html, 'value="ok@example.org"' ) !== false, 'page: cc/bcc fields rendered and corrupted settings normalized' );
+ok( strpos( $html, 'id="gw-mail-cc"' ) !== false && strpos( $html, 'id="gw-mail-bcc"' ) !== false && strpos( $html, 'id="gw-cc"' ) !== false && strpos( $html, 'id="gw-bcc"' ) !== false && strpos( $html, 'value="ok@example.org"' ) !== false && strpos( $html, '<option value="eure"' ) !== false, 'page: cc/bcc fields rendered, eure option present, and corrupted settings normalized' );
 $before = $GLOBALS['opt']; $url = $post( array( 'gw_do' => array( 'x' ) ) ); $post( array( 'gw_do' => 'unknown' ) );
 ok( $GLOBALS['opt'] === $before && strpos( $url, 'gw_msg' ) === false, 'unknown action changes nothing' );
 $post( array( 'gw_do' => 'delete_entries' ) );

@@ -69,9 +69,17 @@ Alles steckt in der Klasse `gw_wp_update_log` in `gw_wp_update_log.php`:
   Namespacing, kein Autoloading), lauffähig ab PHP 7.0.
 - **Textdomain**: `gw_wp_update_log`. Alle sichtbaren Strings müssen über `__()`/`_e()` mit
   dieser Textdomain lokalisiert werden.
-- **Versionierung**: Die Versionsnummer steht im Plugin-Header von
-  `gw_wp_update_log.php` (`Version: x.y`) und muss beim Release synchron mit
-  `CHANGELOG.md` und dem Changelog-Abschnitt in `README.md` gepflegt werden.
+- **Versionierung & Changelog (Pflicht bei jeder Änderung)**: Sobald etwas am Plugin geändert
+  wird (Code, Texte, UI, Verhalten), muss **immer** die Versionsnummer nach Semantic
+  Versioning (`X.Y.Z`) hochgezogen und alles Dazugehörige synchron mitgepflegt werden:
+  1. `Version: X.Y.Z` im Plugin-Header von `gw_wp_update_log/gw_wp_update_log.php` erhöhen.
+  2. `Stable tag: X.Y.Z` und einen neuen Abschnitt unter `## Changelog ##` in
+     `gw_wp_update_log/README.md` ergänzen (englische Kurzfassung).
+  3. Neuen Abschnitt `## [X.Y.Z]` in `gw_wp_update_log/CHANGELOG.md` ergänzen
+     (deutsch, nach *Keep a Changelog*: `Hinzugefügt`, `Geändert`, `Behoben`, `Entfernt`).
+  4. Bei neuen oder geänderten UI-Strings die Übersetzungsdateien in `languages/`
+     (`.po` und `.mo`) aktualisieren.
+  5. Tests (`php tests/run.php`) ausführen und bei Bedarf ergänzen.
 - **Sprache**: UI-Texte englisch im Code und über die Textdomain übersetzt; nur die Texte
   der Kunden-E-Mail sind fest deutsch. Nach neuen Strings `.po` und `.mo` aktualisieren.
 - **Einrückung**: Tabs (WordPress-Standard).
@@ -93,8 +101,7 @@ auslösen, Seite prüfen). In Testdaten gehören keine echten Kundennamen oder -
 
 ## Release-Prozess
 
-1. Version im Plugin-Header (`gw_wp_update_log.php`) erhöhen (`GITHUB_REPO` zeigt auf `livelongandprosper/gw_wp_update_log`).
-2. Neuen Abschnitt in `CHANGELOG.md` (und ggf. `README.md`) ergänzen.
-3. Release-Paket mit `./build.sh` erstellen (prüft Tests und `GITHUB_REPO`, erzeugt ZIP-Dateien unter `dist/`).
-4. Änderungen committen, immer einen lokalen Tag (`vX.Y.Z`, z. B. `v0.7.0`) vergeben und nach `https://github.com/livelongandprosper/gw_wp_update_log` pushen.
-5. Beim Push eines Tags `v*` erstellt `.github/workflows/release.yml` automatisch das GitHub-Release unter `https://github.com/livelongandprosper/gw_wp_update_log/releases` inklusive `gw_wp_update_log.zip` als Asset (alternativ manuell hochladen).
+1. Sicherstellen, dass Version (`Version:` im Plugin-Header von `gw_wp_update_log.php` und `Stable tag:` in `README.md`), `CHANGELOG.md`, `README.md`-Changelog sowie ggf. `.po`/`.mo`-Sprachdateien auf dem aktuellen Stand sind (`GITHUB_REPO` zeigt auf `livelongandprosper/gw_wp_update_log`).
+2. Release-Paket mit `./build.sh --clean` erstellen (prüft `tests/run.php` und `GITHUB_REPO`, erzeugt ZIP-Dateien unter `dist/`).
+3. Änderungen committen, immer einen lokalen Tag (`vX.Y.Z`, z. B. `v0.7.0`) passend zur Plugin-Header-Version vergeben und nach `https://github.com/livelongandprosper/gw_wp_update_log` pushen.
+4. Beim Push eines Tags `v*` erstellt `.github/workflows/release.yml` automatisch das GitHub-Release unter `https://github.com/livelongandprosper/gw_wp_update_log/releases` inklusive `gw_wp_update_log.zip` als Asset (alternativ manuell hochladen).
